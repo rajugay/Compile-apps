@@ -123,3 +123,13 @@ Important: GitHub only lets a user dispatch a workflow in a repo where they have
 - Everyone else can click **Fork to my account**, set the dashboard's repository field to their fork (`their-user/Compile-apps`), and build in their own fork with their own login/token.
 
 For dashboard-button triggering, each user enters their own PAT in the browser (stored only in that browser). Project/runs/artifact reads need no token because the repo is public.
+
+## Build inside the logged-in user's own account
+
+The **Build in my own account (fork + build)** button in the online dashboard does this automatically using the user's own GitHub token (entered in their browser only):
+
+1. Identifies the user via `GET /user`.
+2. If `<user>/Compile-apps` does not exist, creates a fork with `POST /repos/rajugay/Compile-apps/forks`.
+3. Switches the dashboard repository to that fork and dispatches `build-project.yml` there.
+
+Result: the project files and APK artifacts live in **that user's account**, not in `rajugay/Compile-apps`. If the fork's Actions are disabled, enable them under fork Settings → Actions → Allow all workflows and retry.

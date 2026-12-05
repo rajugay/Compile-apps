@@ -64,7 +64,17 @@
   </section>
 
   <section class="card">
-    <h2>1 · GitHub access</h2>
+    <h2>1 · Build in my own account (fork + build)</h2>
+    <div class="note">
+      Apna GitHub token (apne hi account ka) save karo, phir ye button <code>&lt;tum&gt;/Compile-apps</code> fork banakar
+      usi fork me build chalayega. Source aur APK <strong>tumhare account</strong> me rahenge — mere account me kuch nahi badlega.
+    </div>
+    <button id="myBtn" onclick="buildInMyAccount()">Login (my token) → Build in my account</button>
+    <div class="note" id="myAcctMsg" style="margin-top:8px">—</div>
+  </section>
+
+  <section class="card">
+    <h2>2 · GitHub access</h2>
     <div class="row">
       <div>
         <label>Repository (owner/repo)</label>
@@ -90,15 +100,15 @@
 
   <div class="grid">
     <section class="card">
-      <h2>2 · Projects</h2>
+      <h2>3 · Projects</h2>
       <button class="secondary" onclick="loadProjects()">Load projects</button>
       <div id="projects" style="margin-top:10px" class="note">Enter token, then load projects.</div>
     </section>
 
     <section class="card">
-      <h2>3 · Trigger build</h2>
+      <h2>4 · Trigger build</h2>
       <label>Project path</label>
-      <input id="project" placeholder="Apps/video-editor" />
+      <input id="project" value="Apps/video-editor" placeholder="Apps/video-editor" />
       <div class="row">
         <div>
           <label>Build type</label>
@@ -116,13 +126,13 @@
     </section>
 
     <section class="card">
-      <h2>4 · Recent runs</h2>
+      <h2>5 · Recent runs</h2>
       <button class="secondary" onclick="loadRuns()">Refresh runs</button>
       <div id="runs" style="margin-top:10px" class="note">—</div>
     </section>
 
     <section class="card">
-      <h2>5 · Artifacts</h2>
+      <h2>6 · Artifacts</h2>
       <label>Run ID</label>
       <input id="runId" placeholder="e.g. 47540452808" />
       <button class="secondary" onclick="loadArtifacts()">Show artifacts</button>
@@ -130,7 +140,7 @@
     </section>
 
     <section class="card">
-      <h2>6 · Upload source ZIP</h2>
+      <h2>7 · Upload source ZIP</h2>
       <div class="note">
         Uploads a ZIP to <code>Incoming/&lt;Category&gt;--&lt;name&gt;.zip</code>. The <code>Import Incoming ZIP</code> workflow
         extracts it into the chosen folder. Existing folders are never overwritten.
@@ -179,6 +189,12 @@ async function api(path, opts={}){
   if(!r.ok) throw new Error(j.message||('HTTP '+r.status));
   return j;
 }
+async function apiRaw(path, opts={}){
+  const r=await fetch('https://api.github.com'+path,{...opts,headers:{...headers(!!opts.body),...(opts.headers||{})}});
+  let j={}; try{ j=await r.json(); }catch(e){}
+  return {ok:r.ok,status:r.status,data:j};
+}
+const sleep=ms=>new Promise(res=>setTimeout(res,ms));
 function statusClass(s){ s=(s||'').toLowerCase(); return s==='success'?'success':s==='failure'?'failure':'progress'; }
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
@@ -282,6 +298,47 @@ async function uploadZip(){
     $('zipMsg').textContent='Uploaded ✅ '+path+' — the import workflow will process it.';
     log({uploaded:path,bytes:bytes.length});
   }catch(e){ $('zipMsg').textContent='Failed ❌ '+e.message; log('Error: '+e.message); }
+}
+
+async function buildInMyAccount(){
+  const msg=$('myAcctMsg'), btn=$('myBtn');
+  btn.disabled=true;
+  try{
+    if(!token()){ msg.innerHTML='Pehle apna GitHub token save karo (upper card). Ye kisi shared token se nahi chalega.'; return; }
+    msg.textContent='Checking your GitHub account…';
+    const me=await api('/user');
+    const target=me.login+'/Compile-apps';
+    $('repo').value=target;
+
+    let chk=await apiRaw(`/repos/${target}`);
+    if(chk.status===404){
+      msg.textContent=`Creating fork ${target} …`;
+      const f=await apiRaw('/repos/rajugay/Compile-apps/forks',{method:'POST',body:JSON.stringify({name:'Compile-apps'})});
+      if(!f.ok && f.status!==202 && f.status!==422) throw new Error(f.data.message||('fork HTTP '+f.status));
+      for(let i=0;i<15;i++){ await sleep(2000); chk=await apiRaw(`/repos/${target}`); if(chk.ok) break; }
+      if(!chk.ok) throw new Error('Fork ban gaya par abhi dikha nahi. Thodi der baad retry karo ya apne GitHub account me check karo.');
+    } else if(!chk.ok){
+      throw new Error(chk.data.message||('repo check HTTP '+chk.status));
+    }
+
+    msg.textContent=`Fork ready: ${target}. Build trigger kar rahe hain…`;
+    const inputs={project_path:($('project').value.trim()||'Apps/video-editor'),build_type:$('buildType').value};
+    const m=$('module').value.trim(), t=$('buildTask').value.trim();
+    if(m) inputs.module=m; if(t) inputs.build_task=t;
+
+    const d=await apiRaw(`/repos/${target}/actions/workflows/build-project.yml/dispatches`,{method:'POST',body:JSON.stringify({ref:'master',inputs})});
+    if(!d.ok){
+      if(d.status===404) throw new Error('Aapke fork me workflow nahi mila. Fork ke Settings → Actions → "Allow all workflows" enable karein, phir retry karein.');
+      if(d.status===403) throw new Error('Token se build nahi chal paya. Token me workflow scope hona chahiye aur aap fork ke owner hote hain.');
+      throw new Error(d.data.message||('dispatch HTTP '+d.status));
+    }
+    msg.innerHTML=`Build triggered in <strong>${target}</strong> ✅ — source aur APK aapke account me honge.`;
+    log({signed_in_as:me.login,repo:target,inputs});
+    setTimeout(()=>{ loadProjects(); loadRuns(); },2500);
+  }catch(e){
+    msg.innerHTML='Failed ❌ '+e.message;
+    log('Error: '+e.message);
+  }finally{ btn.disabled=false; }
 }
 
 if(token()){ $('token').value='••••••••'; }
