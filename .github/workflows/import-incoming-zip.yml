@@ -1,0 +1,70 @@
+name: Import Incoming ZIP
+
+on:
+  push:
+    branches: [ master, main ]
+    paths:
+      - 'Incoming/*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    name: Extract ZIP into workspace
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract and copy projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          imported=0
+          for z in Incoming/*.zip; do
+            base="$(basename "$z" .zip)"
+            if [[ "$base" != *"--"* ]]; then
+              echo "SKIP: $base (expected Category--name.zip)"
+              continue
+            fi
+            category="${base%%--*}"
+            name="${base#*--}"
+            case "$category" in
+              Games|Apps|Websites|Other) ;;
+              *) echo "SKIP: bad category '$category' in $base"; continue;;
+            esac
+            if [ -z "$name" ]; then echo "SKIP: empty name in $base"; continue; fi
+
+            dest="$category/$name"
+            if [ -e "$dest" ]; then
+              echo "SKIP: destination already exists: $dest (no overwrite)"
+              continue
+            fi
+
+            tmp="$(mktemp -d)"
+            unzip -q "$z" -d "$tmp"
+            entries=("$tmp"/*)
+            if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
+              src="${entries[0]}"
+            else
+              src="$tmp"
+            fi
+            mkdir -p "$category"
+            cp -a "$src" "$dest"
+            echo "IMPORTED: $z -> $dest"
+            imported=$((imported+1))
+          done
+
+          if [ -z "$(git status --porcelain Apps Games Websites Other)" ]; then
+            echo "No new project folders to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Apps Games Websites Other
+          git commit -m "Import source ZIP(s) from Incoming"
+          git push
+          echo "Committed $imported imported project(s)."

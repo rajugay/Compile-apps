@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Compile Apps — Online Build Dashboard</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0f16; --card:#141a24; --fg:#e8edf4; --muted:#98a5b8; --line:#263040; --accent:#5eead4; --danger:#f87171; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:20px 18px 4px; max-width:1100px; margin:0 auto; }
+  h1 { margin:0; font-size:22px; }
+  .sub { color:var(--muted); font-size:13px; margin-top:6px; line-height:1.5; }
+  main { max-width:1100px; margin:0 auto; padding:10px 16px 60px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:780px){ .grid{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  input, select { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#0d1118; color:var(--fg); font:inherit; }
+  input[type=file] { padding:8px; }
+  button { margin-top:12px; border:0; border-radius:10px; padding:10px 14px; background:var(--accent); color:#06251f; font-weight:700; cursor:pointer; }
+  button.secondary { background:#283142; color:var(--fg); }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); }
+  button:disabled { opacity:.6; cursor:not-allowed; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:130px; }
+  .run { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .run a { color:var(--accent); text-decoration:none; }
+  .pill { color:var(--muted); font-size:11px; }
+  .status { font-size:12px; font-weight:700; }
+  .success{color:var(--accent);} .failure{color:var(--danger);} .progress{color:#fbbf24;}
+  .project { border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin-bottom:7px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; }
+  .project:hover { border-color:var(--accent); }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:#0d1118; border:1px solid var(--line); border-radius:10px; padding:12px; max-height:300px; overflow:auto; }
+  .note { color:var(--muted); font-size:12px; line-height:1.55; }
+  .warn { color:#fbbf24; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Compile Apps — Build Dashboard</h1>
+  <div class="sub">
+    Online static dashboard for <code>My-Android-Projects</code>. It talks directly to GitHub's REST API from your browser.
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h2>1 · GitHub access</h2>
+    <div class="row">
+      <div>
+        <label>Repository (owner/repo)</label>
+        <input id="repo" value="rajugay/Compile-apps" />
+      </div>
+      <div>
+        <label>Personal access token (PAT)</label>
+        <input id="token" type="password" placeholder="ghp_… / github_pat_…" autocomplete="off" />
+      </div>
+    </div>
+    <div class="note" style="margin-top:8px">
+      The token is stored <strong>only in this browser</strong> (localStorage) and sent only to <code>api.github.com</code>.
+      It is <strong>never</strong> put in this site's code, chat, or repo. Need scopes: <code>repo</code> (private repo) + <code>workflow</code>.
+    </div>
+    <div class="row">
+      <button onclick="saveToken()">Save token</button>
+      <button class="secondary" onclick="clearToken()">Clear token</button>
+      <button class="ghost" onclick="checkAuth()">Check access</button>
+    </div>
+    <div class="note" id="authMsg" style="margin-top:8px"></div>
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>2 · Projects</h2>
+      <button class="secondary" onclick="loadProjects()">Load projects</button>
+      <div id="projects" style="margin-top:10px" class="note">Enter token, then load projects.</div>
+    </section>
+
+    <section class="card">
+      <h2>3 · Trigger build</h2>
+      <label>Project path</label>
+      <input id="project" placeholder="Apps/video-editor" />
+      <div class="row">
+        <div>
+          <label>Build type</label>
+          <select id="buildType"><option value="debug">debug</option><option value="release">release</option></select>
+        </div>
+        <div>
+          <label>Module (optional)</label>
+          <input id="module" placeholder="auto" />
+        </div>
+      </div>
+      <label>Gradle task override (optional)</label>
+      <input id="buildTask" placeholder=":app:assembleDebug" />
+      <button id="buildBtn" onclick="triggerBuild()">Run build</button>
+      <div class="note" id="buildMsg" style="margin-top:8px"></div>
+    </section>
+
+    <section class="card">
+      <h2>4 · Recent runs</h2>
+      <button class="secondary" onclick="loadRuns()">Refresh runs</button>
+      <div id="runs" style="margin-top:10px" class="note">—</div>
+    </section>
+
+    <section class="card">
+      <h2>5 · Artifacts</h2>
+      <label>Run ID</label>
+      <input id="runId" placeholder="e.g. 47540452808" />
+      <button class="secondary" onclick="loadArtifacts()">Show artifacts</button>
+      <div id="artifacts" style="margin-top:10px" class="note">—</div>
+    </section>
+
+    <section class="card">
+      <h2>6 · Upload source ZIP</h2>
+      <div class="note">
+        Uploads a ZIP to <code>Incoming/&lt;Category&gt;--&lt;name&gt;.zip</code>. The <code>Import Incoming ZIP</code> workflow
+        extracts it into the chosen folder. Existing folders are never overwritten.
+      </div>
+      <label>ZIP file from this device</label>
+      <input id="zipFile" type="file" accept=".zip" />
+      <div class="row">
+        <div>
+          <label>Category</label>
+          <select id="category"><option>Apps</option><option>Games</option><option>Websites</option><option>Other</option></select>
+        </div>
+        <div>
+          <label>Name (optional)</label>
+          <input id="zipName" placeholder="from file name" />
+        </div>
+      </div>
+      <button onclick="uploadZip()">Upload ZIP</button>
+      <div class="note" id="zipMsg" style="margin-top:8px"></div>
+    </section>
+
+    <section class="card">
+      <h2>Output</h2>
+      <pre id="output">Ready.</pre>
+    </section>
+  </div>
+</main>
+
+<script>
+const O='output';
+const $=id=>document.getElementById(id);
+function log(x){ $(O).textContent = typeof x==='string'?x:JSON.stringify(x,null,2); }
+function token(){ return localStorage.getItem('compile-apps-pat')||''; }
+function repo(){ return $('repo').value.trim(); }
+function saveToken(){ const t=$('token').value.trim(); if(!t){$('authMsg').textContent='Enter a token first.';return;} localStorage.setItem('compile-apps-pat',t); $('token').value=''; $('authMsg').textContent='Saved in this browser only.'; log('Token saved locally (not displayed).'); }
+function clearToken(){ localStorage.removeItem('compile-apps-pat'); $('authMsg').textContent='Token cleared from this browser.'; }
+
+function headers(json=false){
+  const h={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
+  const t=token(); if(t) h.Authorization='Bearer '+t;
+  if(json) h['Content-Type']='application/json';
+  return h;
+}
+async function api(path, opts={}){
+  const r=await fetch('https://api.github.com'+path,{...opts,headers:{...headers(!!opts.body),...(opts.headers||{})}});
+  let j={}; try{ j=await r.json(); }catch(e){ j={message:'non-JSON response'}; }
+  if(!r.ok) throw new Error(j.message||('HTTP '+r.status));
+  return j;
+}
+function statusClass(s){ s=(s||'').toLowerCase(); return s==='success'?'success':s==='failure'?'failure':'progress'; }
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function checkAuth(){
+  try{ const u=await api('/user'); $('authMsg').textContent='Authenticated as '+u.login; log({login:u.login,repo:repo()}); loadProjects(); loadRuns(); }
+  catch(e){ $('authMsg').textContent='Auth failed: '+e.message; log('Auth failed: '+e.message); }
+}
+
+async function loadProjects(){
+  const box=$('projects');
+  if(!token()){ box.textContent='Enter and save a token first.'; return; }
+  box.textContent='Loading…';
+  try{
+    const data=await api(`/repos/${repo()}/git/trees/master?recursive=1`);
+    const paths=new Set();
+    for(const item of data.tree){
+      if(item.type!=='blob' && item.type!=='tree') continue;
+      const m=item.path.match(/^(Apps|Games|Websites|Other)\/([^/]+)/);
+      if(m) paths.add(m[1]+'/'+m[2]);
+    }
+    const list=[...paths].sort();
+    if(!list.length){ box.innerHTML='No projects found with a token that can read this private repo.'; return; }
+    box.innerHTML=list.map(p=>`<div class="project" onclick="selectProject('${esc(p)}')"><span>${esc(p)}</span><span class="pill">select</span></div>`).join('');
+    log({repo:repo(),projects:list});
+  }catch(e){ box.textContent='Error: '+e.message; log('Error: '+e.message); }
+}
+function selectProject(p){ $('project').value=p; log('Selected: '+p); }
+
+async function triggerBuild(){
+  const b=$('buildBtn'); b.disabled=true; $('buildMsg').textContent='Triggering…';
+  try{
+    const inputs={project_path:$('project').value.trim(),build_type:$('buildType').value};
+    const m=$('module').value.trim(), t=$('buildTask').value.trim();
+    if(m) inputs.module=m; if(t) inputs.build_task=t;
+    if(!inputs.project_path) throw new Error('project_path required');
+    await api(`/repos/${repo()}/actions/workflows/build-project.yml/dispatches`,{method:'POST',body:JSON.stringify({ref:'master',inputs})});
+    $('buildMsg').textContent='Build triggered ✅'; log({triggered:true,inputs});
+    setTimeout(loadRuns,1500);
+  }catch(e){ $('buildMsg').textContent='Failed ❌ '+e.message; log('Error: '+e.message); }
+  finally{ b.disabled=false; }
+}
+
+async function loadRuns(){
+  if(!token()){ $('runs').textContent='Enter token first.'; return; }
+  try{
+    const d=await api(`/repos/${repo()}/actions/runs?per_page=10`);
+    if(!d.workflow_runs.length){ $('runs').innerHTML='No runs yet.'; return; }
+    $('runs').innerHTML=d.workflow_runs.map(r=>`
+      <div class="run">
+        <div><strong>#${r.run_number}</strong> <span class="status ${statusClass(r.conclusion||r.status)}">${esc(r.conclusion||r.status)}</span></div>
+        <div class="pill">${esc(r.name)} · ${esc(r.display_title||'')}</div>
+        <div><a href="${r.html_url}" target="_blank" rel="noreferrer">Open run ↗</a></div>
+        <button class="ghost" onclick="useRun('${r.id}')">Show artifacts</button>
+      </div>`).join('');
+    log(d.workflow_runs.slice(0,3));
+  }catch(e){ $('runs').textContent='Error: '+e.message; log('Error: '+e.message); }
+}
+function useRun(id){ $('runId').value=id; loadArtifacts(); }
+
+async function loadArtifacts(){
+  const id=$('runId').value.trim(); if(!id){ $('artifacts').textContent='Enter a run ID.'; return; }
+  try{
+    const d=await api(`/repos/${repo()}/actions/runs/${encodeURIComponent(id)}/artifacts`);
+    if(!d.artifacts.length){ $('artifacts').innerHTML='No artifacts.'; return; }
+    $('artifacts').innerHTML=d.artifacts.map(a=>`
+      <div class="run">
+        <strong>${esc(a.name)}</strong> — ${(a.size_in_bytes/1048576).toFixed(1)} MB
+        <div><button class="ghost" onclick="downloadArtifact('${a.id}','${esc(a.name)}')">Download ZIP ↗</button></div>
+      </div>`).join('');
+    log(d.artifacts);
+  }catch(e){ $('artifacts').textContent='Error: '+e.message; log('Error: '+e.message); }
+}
+async function downloadArtifact(id,name){
+  try{
+    const r=await fetch(`https://api.github.com/repos/${repo()}/actions/artifacts/${id}/zip`,{headers:headers()});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const blob=await r.blob(); const url=URL.createObjectURL(blob);
+    const a=document.createElement('a'); a.href=url; a.download=name+'.zip'; a.click(); URL.revokeObjectURL(url);
+    log('Downloading '+name+'.zip');
+  }catch(e){ log('Download failed: '+e.message); }
+}
+
+function b64(bytes){ let s=''; for(let i=0;i<bytes.length;i+=8192) s+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192)); return btoa(s); }
+async function uploadZip(){
+  const f=$('zipFile').files[0]; if(!f){ $('zipMsg').textContent='Choose a ZIP first.'; return; }
+  let name=$('zipName').value.trim()||f.name.replace(/\.zip$/i,'').replace(/[^A-Za-z0-9._-]/g,'-');
+  const cat=$('category').value;
+  const path=`Incoming/${cat}--${name}.zip`;
+  $('zipMsg').textContent='Uploading…';
+  try{
+    const bytes=new Uint8Array(await f.arrayBuffer());
+    await api(`/repos/${repo()}/contents/${path}`,{method:'PUT',body:JSON.stringify({
+      message:'Upload source ZIP: '+path, content:b64(bytes), branch:'master'
+    })});
+    $('zipMsg').textContent='Uploaded ✅ '+path+' — the import workflow will process it.';
+    log({uploaded:path,bytes:bytes.length});
+  }catch(e){ $('zipMsg').textContent='Failed ❌ '+e.message; log('Error: '+e.message); }
+}
+
+if(token()){ $('token').value='••••••••'; checkAuth(); }
+</script>
+</body>
+</html>
