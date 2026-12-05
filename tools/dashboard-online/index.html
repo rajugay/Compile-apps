@@ -55,9 +55,9 @@
       <button class="secondary" onclick="window.open('https://github.com/rajugay/Compile-apps/actions','_blank')">Open all runs ↗</button>
     </div>
     <div class="note" style="margin-top:8px">
-      Is dashboard me project list / run status / artifact download dikhane ke liye token chahiye <strong>kabhi</strong> jab repo private hai.
-      Agar repo public kiya jaye to ye read features bina token ke chalenge. Build <strong>trigger</strong> ke liye
-      GitHub login (website par) ya token (dashboard me) dono me se koi ek chahiye — GitHub API bina auth ke dispatch allow nahi karta.
+      Repo ab <strong>public</strong> hai, isliye project list / run status / artifact download bina token ke chalenge.
+      Build <strong>trigger</strong> ke liye GitHub login (website par) ya token (dashboard me) chahiye —
+      GitHub API bina auth ke dispatch allow nahi karta.
     </div>
   </section>
 
@@ -181,7 +181,7 @@ function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 
 async function checkAuth(){
   if(!token()){
-    $('authMsg').textContent='No token: read-only mode. Public repo ho to project list/runs/artifacts bina token ke chalenge; build trigger ke liye upar wale quick links ya token use karo.';
+    $('authMsg').textContent='No token: read-only mode. Repo public hai — project list, runs aur artifacts bina token ke chalenge; build trigger ke liye quick links ya token use karo.';
     loadProjects(); loadRuns(); return;
   }
   try{ const u=await api('/user'); $('authMsg').textContent='Authenticated as '+u.login; log({login:u.login,repo:repo()}); loadProjects(); loadRuns(); }
@@ -200,7 +200,7 @@ async function loadProjects(){
       if(m) paths.add(m[1]+'/'+m[2]);
     }
     const list=[...paths].sort();
-    if(!list.length){ box.innerHTML='No projects found. Private repo ke liye token save karo (ya repo public karo).'; return; }
+    if(!list.length){ box.innerHTML='No projects found. Token save karke dobara try karo.'; return; }
     box.innerHTML=list.map(p=>`<div class="project" onclick="selectProject('${esc(p)}')"><span>${esc(p)}</span><span class="pill">select</span></div>`).join('');
     log({repo:repo(),projects:list});
   }catch(e){ box.textContent='Error: '+e.message; log('Error: '+e.message); }

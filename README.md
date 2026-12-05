@@ -108,3 +108,8 @@ Features:
 - Imports a source ZIP into the workspace (with optional overwrite)
 
 If you want a different port: `PORT=9000 python3 tools/dashboard/server.py`
+
+## Repository visibility
+
+`https://github.com/rajugay/Compile-apps` is now **public** so the online dashboard can list projects, runs and artifacts without a token. Source code is public — do not put signing keys, keystores or API secrets in this repo (they are gitignored).
+Build triggering still requires authentication: use GitHub's own "Run workflow" UI (your GitHub login) or a PAT entered in the dashboard browser.
