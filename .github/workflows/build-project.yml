@@ -1,0 +1,360 @@
+name: Build Android Project (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_path:
+        description: 'Project path relative to workspace root (e.g. Apps/video-editor or Games/my-game)'
+        required: true
+        type: string
+      build_type:
+        description: 'Build type'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      module:
+        description: 'Android module name (leave empty to auto-detect, usually app)'
+        required: false
+        default: ''
+        type: string
+      build_task:
+        description: 'Optional Gradle task override (e.g. :app:assembleDebug). Leave empty for auto.'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  build:
+    name: Detect & Build APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout workspace
+        uses: actions/checkout@v4
+
+      - name: Validate project path
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_PATH="${{ inputs.project_path }}"
+          # normalize: remove leading ./
+          PROJECT_PATH="${PROJECT_PATH#./}"
+          if [ -z "$PROJECT_PATH" ]; then
+            echo "ERROR: project_path is required" >&2
+            exit 1
+          fi
+          if [ ! -d "$PROJECT_PATH" ]; then
+            echo "ERROR: project directory not found: $PROJECT_PATH" >&2
+            echo "Available top-level projects:" >&2
+            find Apps Games Websites Other -maxdepth 2 -mindepth 1 -type d 2>/dev/null | sort | head -200 || true
+            exit 1
+          fi
+          echo "project_path=$PROJECT_PATH" >> "$GITHUB_OUTPUT"
+          echo "Selected project: $PROJECT_PATH"
+
+      - name: Detect project
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_PATH="${{ steps.validate.outputs.project_path }}"
+          bash Shared/scripts/detect_android_project.sh "$PROJECT_PATH" > "$RUNNER_TEMP/detect.json"
+          echo "=== DETECTED PROJECT INFO ==="
+          python3 -m json.tool < "$RUNNER_TEMP/detect.json"
+          echo "=== END DETECT ==="
+
+          # export key fields as outputs
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          d=json.load(open(os.environ['RUNNER_TEMP']+'/detect.json'))
+          def out(k,v):
+              v='' if v is None else str(v)
+              v=v.replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+              print(f"{k}={v}")
+          out('type', d.get('type'))
+          out('build_system', d.get('build_system'))
+          out('android_root', d.get('android_root'))
+          out('module', d.get('module'))
+          out('java_required', d.get('java_required'))
+          out('compile_sdk', d.get('compile_sdk'))
+          out('build_tools', d.get('build_tools'))
+          out('ndk_version', d.get('ndk_version'))
+          out('agp_version', d.get('agp_version'))
+          out('gradle_version', d.get('gradle_version'))
+          out('has_gradlew', str(d.get('has_gradlew')).lower())
+          PY
+
+      - name: Resolve build environment
+        id: env
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash Shared/scripts/resolve_android_env.sh "$RUNNER_TEMP/detect.json" > "$RUNNER_TEMP/env.txt"
+          echo "=== RESOLVED ENV ==="
+          cat "$RUNNER_TEMP/env.txt"
+          echo "=== END ENV ==="
+          cat "$RUNNER_TEMP/env.txt" >> "$GITHUB_OUTPUT"
+
+      # Android cmdline tools (sdkmanager) need JDK 17+
+      - name: Set up JDK 17 (SDK tools)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+          COMPILE_SDK="${{ steps.env.outputs.COMPILE_SDK }}"
+          BUILD_TOOLS="${{ steps.env.outputs.BUILD_TOOLS }}"
+          NDK_INSTALL="${{ steps.env.outputs.NDK_INSTALL }}"
+
+          yes | sdkmanager --licenses >/dev/null || true
+          pkgs=("platform-tools")
+          if [ -n "$COMPILE_SDK" ]; then pkgs+=("platforms;android-${COMPILE_SDK}"); fi
+          if [ -n "$BUILD_TOOLS" ]; then pkgs+=("build-tools;${BUILD_TOOLS}"); fi
+          if [ -n "$NDK_INSTALL" ]; then pkgs+=("ndk;${NDK_INSTALL}"); fi
+
+          echo "Installing SDK packages: ${pkgs[*]}"
+          sdkmanager "${pkgs[@]}"
+
+      # Build JDK based on detected AGP/Gradle
+      - name: Set up JDK ${{ steps.env.outputs.JAVA_BUILD }} (Gradle build)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.env.outputs.JAVA_BUILD }}
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.type == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Set up Node.js
+        if: steps.detect.outputs.type == 'react-native' || steps.detect.outputs.type == 'capacitor' || steps.detect.outputs.type == 'cordova'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install JS dependencies
+        if: steps.detect.outputs.type == 'react-native' || steps.detect.outputs.type == 'capacitor' || steps.detect.outputs.type == 'cordova'
+        shell: bash
+        working-directory: ${{ steps.validate.outputs.project_path }}
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --frozen-lockfile || pnpm install
+          elif [ -f yarn.lock ]; then
+            corepack enable || true
+            yarn install --frozen-lockfile || yarn install
+          elif [ -f package-lock.json ]; then
+            npm ci || npm install
+          elif [ -f package.json ]; then
+            npm install
+          else
+            echo "No package.json found, skipping JS deps"
+          fi
+
+      - name: Build APK
+        id: build
+        shell: bash
+        env:
+          PROJECT_PATH: ${{ steps.validate.outputs.project_path }}
+          ANDROID_ROOT: ${{ steps.detect.outputs.android_root }}
+          PROJECT_TYPE: ${{ steps.detect.outputs.type }}
+          MODULE: ${{ inputs.module }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          BUILD_TASK_OVERRIDE: ${{ inputs.build_task }}
+          NDK_PATH_ENV: ${{ steps.env.outputs.NDK_PATH_ENV }}
+        run: |
+          set -euo pipefail
+
+          echo "Project type: $PROJECT_TYPE"
+          echo "Android root: $ANDROID_ROOT"
+          echo "Build type:   $BUILD_TYPE"
+
+          # Determine module
+          if [ -z "$MODULE" ]; then
+            MODULE="${{ steps.detect.outputs.module }}"
+          fi
+          if [ -z "$MODULE" ]; then
+            MODULE="app"
+          fi
+          echo "Module: $MODULE"
+
+          # Determine task
+          if [ -n "$BUILD_TASK_OVERRIDE" ]; then
+            TASK="$BUILD_TASK_OVERRIDE"
+          else
+            if [ "$BUILD_TYPE" = "release" ]; then
+              TASK=":${MODULE}:assembleRelease"
+            else
+              TASK=":${MODULE}:assembleDebug"
+            fi
+          fi
+          echo "Gradle task: $TASK"
+
+          # For flutter, build from project root
+          if [ "$PROJECT_TYPE" = "flutter" ]; then
+            cd "$PROJECT_PATH"
+            flutter pub get
+            if [ "$BUILD_TYPE" = "release" ]; then
+              flutter build apk --release
+            else
+              flutter build apk --debug
+            fi
+            echo "apk_dir=$PROJECT_PATH/build/app/outputs/flutter-apk" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # For Gradle-based Android projects (native/react-native/capacitor/cordova)
+          if [ -z "$ANDROID_ROOT" ] || [ ! -d "$ANDROID_ROOT" ]; then
+            echo "ERROR: Android root not found: $ANDROID_ROOT" >&2
+            echo "For non-Gradle projects, set the correct project_path to the folder containing android/." >&2
+            exit 1
+          fi
+
+          cd "$ANDROID_ROOT"
+
+          # Ensure gradlew is executable
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+          fi
+
+          # Write local.properties with SDK (and NDK if needed) for CI runner
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          {
+            echo "sdk.dir=$SDK_DIR"
+            if [ -n "$NDK_PATH_ENV" ]; then
+              echo "ndk.dir=$SDK_DIR/ndk/$NDK_PATH_ENV"
+              echo "ANDROID_NDK_HOME=$SDK_DIR/ndk/$NDK_PATH_ENV" >> "$GITHUB_ENV"
+              echo "ANDROID_NDK_ROOT=$SDK_DIR/ndk/$NDK_PATH_ENV" >> "$GITHUB_ENV"
+            fi
+          } > local.properties
+          echo "Wrote local.properties:"
+          cat local.properties
+
+          # Capacitor: sync if needed
+          if [ "$PROJECT_TYPE" = "capacitor" ] && [ -f "../package.json" ]; then
+            echo "Capacitor project detected; attempting cap sync if cli present..."
+            (cd .. && npx cap sync android) || echo "cap sync skipped/failed (continuing to Gradle build)"
+          fi
+
+          # Cordova: ensure platform prepared if needed
+          if [ "$PROJECT_TYPE" = "cordova" ] && [ -f "../config.xml" ]; then
+            echo "Cordova project detected; attempting cordova prepare if cli present..."
+            (cd .. && npx cordova prepare android) || echo "cordova prepare skipped/failed (continuing to Gradle build)"
+          fi
+
+          if [ ! -f "./gradlew" ]; then
+            echo "ERROR: gradlew not found in $ANDROID_ROOT" >&2
+            echo "This project needs a Gradle wrapper. Add one or build locally." >&2
+            exit 1
+          fi
+
+          echo "Running: ./gradlew $TASK --stacktrace"
+          ./gradlew "$TASK" --stacktrace
+
+          # Find APKs
+          echo "=== APK outputs ==="
+          find . -type f -name "*.apk" | sort || true
+          echo "apk_dir=$ANDROID_ROOT" >> "$GITHUB_OUTPUT"
+
+      - name: Collect APKs
+        id: collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_ROOT="${{ steps.detect.outputs.android_root }}"
+          PROJECT_PATH="${{ steps.validate.outputs.project_path }}"
+          PROJECT_TYPE="${{ steps.detect.outputs.type }}"
+          BUILD_TYPE="${{ inputs.build_type }}"
+          MODULE="${{ inputs.module }}"
+          if [ -z "$MODULE" ]; then MODULE="${{ steps.detect.outputs.module }}"; fi
+          if [ -z "$MODULE" ]; then MODULE="app"; fi
+
+          OUT_DIR="$RUNNER_TEMP/apk-out"
+          mkdir -p "$OUT_DIR"
+
+          # gather APKs
+          if [ "$PROJECT_TYPE" = "flutter" ]; then
+            SEARCH_ROOT="$PROJECT_PATH/build"
+          else
+            SEARCH_ROOT="$ANDROID_ROOT"
+          fi
+
+          echo "Searching for ${BUILD_TYPE} APKs under: $SEARCH_ROOT"
+          # Prefer module build outputs
+          mapfile -t apks < <(find "$SEARCH_ROOT" -type f -name "*.apk" | grep -i "/${BUILD_TYPE}/" | sort || true)
+          if [ ${#apks[@]} -eq 0 ]; then
+            # fallback: any apk
+            mapfile -t apks < <(find "$SEARCH_ROOT" -type f -name "*.apk" | sort || true)
+          fi
+
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "ERROR: No APK files found after build." >&2
+            echo "Searched under: $SEARCH_ROOT" >&2
+            exit 1
+          fi
+
+          echo "Found APKs:"
+          printf ' - %s\n' "${apks[@]}"
+
+          for f in "${apks[@]}"; do
+            cp -f "$f" "$OUT_DIR/"
+          done
+
+          echo "out_dir=$OUT_DIR" >> "$GITHUB_OUTPUT"
+          echo "count=${#apks[@]}" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_DIR"
+
+      - name: Sanitize artifact name
+        id: artname
+        shell: bash
+        run: |
+          SAFE_NAME=$(echo "${{ steps.validate.outputs.project_path }}-${{ inputs.build_type }}" | tr '/ ' '--' | tr -cd 'A-Za-z0-9._-')
+          echo "name=apk-${SAFE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artname.outputs.name }}
+          path: ${{ steps.collect.outputs.out_dir }}/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Build result"
+            echo ""
+            echo "- Project: \`${{ steps.validate.outputs.project_path }}\`"
+            echo "- Type: \`${{ steps.detect.outputs.type }}\`"
+            echo "- Android root: \`${{ steps.detect.outputs.android_root }}\`"
+            echo "- Module: \`${{ steps.detect.outputs.module }}\`"
+            echo "- Build type: \`${{ inputs.build_type }}\`"
+            echo "- AGP: \`${{ steps.detect.outputs.agp_version }}\`"
+            echo "- Gradle: \`${{ steps.detect.outputs.gradle_version }}\`"
+            echo "- Java (build): \`${{ steps.env.outputs.JAVA_BUILD }}\`"
+            echo "- Compile SDK: \`${{ steps.env.outputs.COMPILE_SDK }}\`"
+            echo "- Build tools: \`${{ steps.env.outputs.BUILD_TOOLS }}\`"
+            echo "- NDK: \`${{ steps.env.outputs.NDK_INSTALL }}\`"
+            echo "- APKs: \`${{ steps.collect.outputs.count }}\`"
+            echo ""
+            echo "Download the APK artifact from this run's **Artifacts** section."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,81 @@
+# My-Android-Projects
+
+One workspace for Android games/apps with automatic project detection and independent GitHub Actions APK builds.
+
+## Structure
+
+```
+My-Android-Projects/
+  .github/workflows/
+    build-project.yml          # Manual: pick a project and build APK
+    build-all-changed.yml      # Optional: build changed projects on push
+  Apps/                        # Android apps (native/Flutter/RN/Capacitor/Cordova)
+  Games/                       # Games
+  Websites/                    # Web-wrapper projects
+  Other/
+  Incoming/                    # Drop source ZIPs here (optional)
+  Builds/                      # Local staging (gitignored)
+  Shared/scripts/
+    detect_android_project.sh  # Detects type/root/module/versions
+    resolve_android_env.sh     # Picks compatible JDK/SDK/NDK
+    import_zip.sh              # Import a source ZIP into the workspace
+  tools/
+```
+
+## Manual build (GitHub Actions)
+
+1. Push this workspace to GitHub.
+2. Open repo → **Actions** → **Build Android Project (Manual)**.
+3. Click **Run workflow**.
+4. Fill inputs:
+   - `project_path`: e.g. `Apps/video-editor`
+   - `build_type`: `debug` (default) or `release`
+   - `module`: leave empty to auto-detect (usually `app`)
+5. Wait for green ✅, then download the APK artifact from the run.
+
+The workflow builds **only the selected project** (independent builds).
+
+## Add a new project (folder)
+
+Copy your project into `Games/` or `Apps/` (keep it in its own folder), commit and push, then run the manual workflow with its path.
+
+## Add a project from a ZIP (source zip)
+
+On-device (Termux/AntiGem terminal):
+
+```bash
+cd /storage/emulated/0/My-Android-Projects
+bash Shared/scripts/import_zip.sh "/sdcard/Download/your-project.zip" Apps your-project-name
+```
+
+- Category: `Games`, `Apps`, `Websites`, or `Other`
+- The script extracts the zip, copies it into the workspace, and runs detection.
+- It **does not delete** the zip and **does not overwrite** an existing project (unless you set `OVERWRITE=1`).
+
+Then commit & push, and build it via Actions:
+
+```bash
+git add Apps/your-project-name
+git commit -m "Add project: Apps/your-project-name"
+git push
+```
+
+## What the detector supports
+
+- Native Android (Gradle, Groovy or Kotlin DSL)
+- Flutter (`android/` project)
+- React Native (`android/` project)
+- Capacitor / Cordova (`android/` or `platforms/android`)
+- Other projects with a valid Gradle Android build (manual root/module may be needed)
+
+It reads Gradle wrapper/AGP/SDK/NDK/JDK needs from project files and uses compatible versions (no blind upgrades).
+
+## Signed release (optional)
+
+`release` build works only if the project has signing configured. You can provide signing via repo secrets and a `keystore.properties`/Gradle signing config in the project. The workflow never prints secrets.
+
+## Notes
+
+- Paths with spaces are supported.
+- The workflow installs compatible Android SDK packages (and NDK when needed for old AGP).
+- Original source projects are never deleted by the scripts.

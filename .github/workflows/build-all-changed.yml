@@ -1,0 +1,204 @@
+name: Build Changed Android Projects
+
+on:
+  push:
+    branches: [ master, main ]
+    paths:
+      - 'Apps/**'
+      - 'Games/**'
+      - 'Websites/**'
+      - 'Other/**'
+      - 'Shared/scripts/**'
+      - '.github/workflows/build-all-changed.yml'
+  pull_request:
+    branches: [ master, main ]
+    paths:
+      - 'Apps/**'
+      - 'Games/**'
+      - 'Websites/**'
+      - 'Other/**'
+
+jobs:
+  detect-changes:
+    name: Detect changed projects
+    runs-on: ubuntu-latest
+    outputs:
+      projects: ${{ steps.out.outputs.projects }}
+      count: ${{ steps.out.outputs.count }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find changed project folders
+        id: out
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+          fi
+
+          # handle first push / missing base
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            BASE="$(git rev-parse HEAD^ 2>/dev/null || echo '')"
+          fi
+
+          if [ -n "$BASE" ]; then
+            CHANGED="$(git diff --name-only "$BASE" "$HEAD" || true)"
+          else
+            CHANGED="$(git ls-files)"
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED" | head -200
+
+          # project = first two path segments for Apps/Games/Websites/Other
+          PROJECTS=$(echo "$CHANGED" | awk -F/ '/^(Apps|Games|Websites|Other)\// {print $1"/"$2}' | sort -u | while read -r p; do [ -d "$p" ] && echo "$p"; done | sort -u)
+          echo "Detected projects:"
+          echo "$PROJECTS"
+
+          JSON=$(python3 - <<'PY'
+          import os, json, sys
+          projects=[l for l in os.popen("cat").read().strip().splitlines() if l.strip()]
+          print(json.dumps(projects))
+          PY
+          <<< "$PROJECTS")
+          echo "projects=$JSON" >> "$GITHUB_OUTPUT"
+          COUNT=$(python3 - <<PY
+          import json
+          print(len(json.loads('''$JSON''')))
+          PY
+          )
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "Projects JSON: $JSON (count=$COUNT)"
+
+  build:
+    name: Build ${{ matrix.project }}
+    needs: detect-changes
+    if: needs.detect-changes.outputs.count != '0'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJson(needs.detect-changes.outputs.projects) }}
+    steps:
+      - name: Checkout workspace
+        uses: actions/checkout@v4
+
+      - name: Detect project
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash Shared/scripts/detect_android_project.sh "${{ matrix.project }}" > "$RUNNER_TEMP/detect.json"
+          python3 -m json.tool < "$RUNNER_TEMP/detect.json"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          d=json.load(open(os.environ['RUNNER_TEMP']+'/detect.json'))
+          def out(k,v):
+              v='' if v is None else str(v)
+              v=v.replace('%','%25').replace('\n','%0A').replace('\r','%0D')
+              print(f"{k}={v}")
+          for k in ('type','android_root','module'):
+              out(k,d.get(k))
+          PY
+
+      - name: Resolve build environment
+        id: env
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash Shared/scripts/resolve_android_env.sh "$RUNNER_TEMP/detect.json" > "$RUNNER_TEMP/env.txt"
+          cat "$RUNNER_TEMP/env.txt"
+          cat "$RUNNER_TEMP/env.txt" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17 (SDK tools)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          yes | sdkmanager --licenses >/dev/null || true
+          pkgs=("platform-tools")
+          [ -n "${{ steps.env.outputs.COMPILE_SDK }}" ] && pkgs+=("platforms;android-${{ steps.env.outputs.COMPILE_SDK }}")
+          [ -n "${{ steps.env.outputs.BUILD_TOOLS }}" ] && pkgs+=("build-tools;${{ steps.env.outputs.BUILD_TOOLS }}")
+          [ -n "${{ steps.env.outputs.NDK_INSTALL }}" ] && pkgs+=("ndk;${{ steps.env.outputs.NDK_INSTALL }}")
+          echo "Installing: ${pkgs[*]}"
+          sdkmanager "${pkgs[@]}"
+
+      - name: Set up JDK ${{ steps.env.outputs.JAVA_BUILD }} (Gradle build)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.env.outputs.JAVA_BUILD }}
+
+      - name: Build debug APK
+        shell: bash
+        env:
+          PROJECT_PATH: ${{ matrix.project }}
+          ANDROID_ROOT: ${{ steps.detect.outputs.android_root }}
+          PROJECT_TYPE: ${{ steps.detect.outputs.type }}
+          MODULE: ${{ steps.detect.outputs.module }}
+          NDK_PATH_ENV: ${{ steps.env.outputs.NDK_PATH_ENV }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MODULE" ]; then MODULE=app; fi
+          if [ "$PROJECT_TYPE" = "flutter" ]; then
+            cd "$PROJECT_PATH"
+            flutter pub get
+            flutter build apk --debug
+            exit 0
+          fi
+          cd "$ANDROID_ROOT"
+          chmod +x ./gradlew || true
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          {
+            echo "sdk.dir=$SDK_DIR"
+            if [ -n "$NDK_PATH_ENV" ]; then echo "ndk.dir=$SDK_DIR/ndk/$NDK_PATH_ENV"; fi
+          } > local.properties
+          ./gradlew ":${MODULE}:assembleDebug" --stacktrace
+
+      - name: Collect APKs
+        id: collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/apk-out"
+          mkdir -p "$OUT"
+          ROOT="${{ steps.detect.outputs.android_root }}"
+          if [ "${{ steps.detect.outputs.type }}" = "flutter" ]; then ROOT="${{ matrix.project }}/build"; fi
+          mapfile -t apks < <(find "$ROOT" -type f -name "*.apk" | grep -i "/debug/" | sort || true)
+          [ ${#apks[@]} -eq 0 ] && mapfile -t apks < <(find "$ROOT" -type f -name "*.apk" | sort || true)
+          if [ ${#apks[@]} -eq 0 ]; then echo "No APKs found"; exit 1; fi
+          for f in "${apks[@]}"; do cp -f "$f" "$OUT/"; done
+          echo "out=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Sanitize artifact name
+        id: artname
+        shell: bash
+        run: |
+          SAFE_NAME=$(echo "${{ matrix.project }}-debug" | tr '/ ' '--' | tr -cd 'A-Za-z0-9._-')
+          echo "name=apk-${SAFE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.artname.outputs.name }}
+          path: ${{ steps.collect.outputs.out }}/*.apk
+          if-no-files-found: error
+          retention-days: 30

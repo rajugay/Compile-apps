@@ -1,0 +1,35 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.iml
+.idea/
+.vscode/
+
+# Build outputs
+**/build/
+**/.gradle/
+**/.cxx/
+**/.externalNativeBuild/
+**/captures/
+**/local.properties
+**/*.keystore
+**/*.jks
+**/keystore.properties
+**/signing.properties
+
+# Node / Flutter / RN
+**/node_modules/
+**/.dart_tool/
+**/.packages
+**/Pods/
+
+# Workspace staging
+/Builds/*
+!/Builds/.gitkeep
+
+# Imported zip temp
+/Incoming/*
+!/Incoming/.gitkeep
+
+# Thumbnails/junk
+.thumbnails/
