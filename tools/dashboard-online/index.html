@@ -56,7 +56,7 @@
       <button class="ghost" onclick="window.open('https://github.com/rajugay/Compile-apps/actions','_blank')">Open all runs ↗</button>
     </div>
     <div class="note" style="margin-top:8px">
-      GitHub login ke baad <strong>Run workflow</strong> dabao, <code>project_path = Apps/video-editor</code> bharo. Jo user is repo me
+      GitHub login ke baad <strong>Run workflow</strong> dabao, <code>project_path = here you can put your source</code> bharo. Jo user is repo me
       <strong>write access</strong> rakhta hai wo build chala sakta hai. Baaki logon ko chahiye apna <strong>fork</strong> banana —
       fork me unka apna account owner hota hai, isliye unka login kaafi hai. Repo public hai, isliye project list / runs / artifacts
      dashboard me bina token ke dikhte hain. Dashboard se button dabane ke liye apna PAT daalna padta hai (GitHub API bina auth ke dispatch nahi karti).
@@ -122,7 +122,7 @@
     <section class="card">
       <h2>5 · Trigger build</h2>
       <label>Project path</label>
-      <input id="project" value="Apps/video-editor" placeholder="Apps/video-editor" />
+      <input id="project" value="here you can put your source" placeholder="here you can put your source" />
       <div class="row">
         <div>
           <label>Build type</label>
@@ -338,7 +338,7 @@ async function buildInMyAccount(){
     }
 
     msg.textContent=`Fork ready: ${target}. Build trigger kar rahe hain…`;
-    const inputs={project_path:($('project').value.trim()||'Apps/video-editor'),build_type:$('buildType').value};
+    const inputs={project_path:($('project').value.trim()||'here you can put your source'),build_type:$('buildType').value};
     const m=$('module').value.trim(), t=$('buildTask').value.trim();
     if(m) inputs.module=m; if(t) inputs.build_task=t;
 

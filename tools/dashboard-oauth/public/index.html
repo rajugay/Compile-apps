@@ -98,7 +98,7 @@
     <section class="card">
       <h2>4 · Trigger build</h2>
       <label>Project path</label>
-      <input id="project" value="Apps/video-editor" placeholder="Apps/video-editor" />
+      <input id="project" value="here you can put your source" placeholder="here you can put your source" />
       <div class="row">
         <div>
           <label>Build type</label>
@@ -312,7 +312,7 @@ async function buildInMyAccount(){
     }
 
     msg.textContent=`Fork ready: ${target}. Build trigger kar rahe hain…`;
-    const inputs={project_path:($('project').value.trim()||'Apps/video-editor'),build_type:$('buildType').value};
+    const inputs={project_path:($('project').value.trim()||'here you can put your source'),build_type:$('buildType').value};
     const m=$('module').value.trim(), t=$('buildTask').value.trim();
     if(m) inputs.module=m; if(t) inputs.build_task=t;
 

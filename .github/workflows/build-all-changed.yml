@@ -8,6 +8,7 @@ on:
       - 'Games/**'
       - 'Websites/**'
       - 'Other/**'
+      - 'here you can put your source/**'
       - 'Shared/scripts/**'
       - '.github/workflows/build-all-changed.yml'
   pull_request:
@@ -17,6 +18,7 @@ on:
       - 'Games/**'
       - 'Websites/**'
       - 'Other/**'
+      - 'here you can put your source/**'
 
 jobs:
   detect-changes:
@@ -58,8 +60,12 @@ jobs:
           echo "Changed files:"
           echo "$CHANGED" | head -200
 
-          # project = first two path segments for Apps/Games/Websites/Other
-          PROJECTS=$(echo "$CHANGED" | awk -F/ '/^(Apps|Games|Websites|Other)\// {print $1"/"$2}' | sort -u | while read -r p; do [ -d "$p" ] && echo "$p"; done | sort -u)
+          # project = first two path segments for Apps/Games/Websites/Other,
+          # or the single special source folder
+          PROJECTS=$(echo "$CHANGED" | awk -F/ '
+            /^(Apps|Games|Websites|Other)\// {print $1"/"$2; next}
+            /^here you can put your source\// {print $1; next}
+          ' | sort -u | while read -r p; do [ -d "$p" ] && echo "$p"; done | sort -u)
           echo "Detected projects:"
           echo "$PROJECTS"
 

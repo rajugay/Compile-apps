@@ -10,6 +10,15 @@ https://rajugay.github.io/compile-apps-dashboard/
 
 One workspace for Android games/apps with automatic project detection and independent GitHub Actions APK builds.
 
+## ONE-CLICK BUILD (recommended)
+
+1. Put your Android project source inside **`here you can put your source/`** (either the project contents, or a project subfolder).
+2. GitHub → **Actions** → **Build Android Project (Manual)** → **Run workflow** → click the green **Run workflow** again.
+3. You do **not** fill anything: the 4 inputs are prefilled, and `module`/`build_task` are auto-detected from the folder.
+4. Download the APK from **Artifacts**.
+
+The old `Apps/video-editor` copy was removed from this workspace. Your original project at `/storage/emulated/0/Music/video editor` was not touched.
+
 ## Structure
 
 ```
@@ -35,10 +44,11 @@ My-Android-Projects/
 1. Push this workspace to GitHub.
 2. Open repo → **Actions** → **Build Android Project (Manual)**.
 3. Click **Run workflow**.
-4. Fill inputs:
-   - `project_path`: e.g. `Apps/video-editor`
-   - `build_type`: `debug` (default) or `release`
-   - `module`: leave empty to auto-detect (usually `app`)
+4. Inputs are already prefilled:
+   - `project_path` = `here you can put your source`
+   - `build_type` = `debug`
+   - `module` = empty → auto-detected (usually `app`)
+   - `build_task` = empty → auto-detected (`:app:assembleDebug`)
 5. Wait for green ✅, then download the APK artifact from the run.
 
 The workflow builds **only the selected project** (independent builds).

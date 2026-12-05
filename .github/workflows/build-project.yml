@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       project_path:
-        description: 'Project path relative to workspace root (e.g. Apps/video-editor or Games/my-game)'
+        description: 'PREFILLED: put your source in this folder, then just click Run'
         required: true
+        default: 'here you can put your source'
         type: string
       build_type:
         description: 'Build type'
