@@ -113,3 +113,13 @@ If you want a different port: `PORT=9000 python3 tools/dashboard/server.py`
 
 `https://github.com/rajugay/Compile-apps` is now **public** so the online dashboard can list projects, runs and artifacts without a token. Source code is public — do not put signing keys, keystores or API secrets in this repo (they are gitignored).
 Build triggering still requires authentication: use GitHub's own "Run workflow" UI (your GitHub login) or a PAT entered in the dashboard browser.
+
+## Any user can build with their own GitHub login
+
+The online dashboard (https://rajugay.github.io/compile-apps-dashboard/) has a **Login with GitHub → Run build** button. It opens GitHub's own login page and then the manual workflow page. Each person signs in with their own GitHub account — no shared token is involved.
+
+Important: GitHub only lets a user dispatch a workflow in a repo where they have **write access**. Therefore:
+- Collaborators of `rajugay/Compile-apps` can build there directly.
+- Everyone else can click **Fork to my account**, set the dashboard's repository field to their fork (`their-user/Compile-apps`), and build in their own fork with their own login/token.
+
+For dashboard-button triggering, each user enters their own PAT in the browser (stored only in that browser). Project/runs/artifact reads need no token because the repo is public.

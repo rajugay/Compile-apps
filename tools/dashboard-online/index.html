@@ -46,18 +46,20 @@
 </header>
 <main>
   <section class="card">
-    <h2>0 · No-token mode (quick links)</h2>
+    <h2>0 · Apne GitHub login se use karein (recommended)</h2>
     <div class="note">
-      Bina token ke aap GitHub ki apni website se build chala sakte ho (aapka normal GitHub login kaafi hai):
+      Koi bhi user apne <strong>khud ke GitHub account</strong> se login karke build chala sakta hai. Isme koi shared token nahi hai.
     </div>
     <div class="row">
-      <button class="secondary" onclick="window.open('https://github.com/rajugay/Compile-apps/actions/workflows/build-project.yml','_blank')">Open manual build page ↗</button>
-      <button class="secondary" onclick="window.open('https://github.com/rajugay/Compile-apps/actions','_blank')">Open all runs ↗</button>
+      <button onclick="window.open('https://github.com/login?return_to=%2Frajugay%2FCompile-apps%2Factions%2Fworkflows%2Fbuild-project.yml','_blank')">Login with GitHub → Run build ↗</button>
+      <button class="secondary" onclick="window.open('https://github.com/rajugay/Compile-apps/fork','_blank')">Fork to my account ↗</button>
+      <button class="ghost" onclick="window.open('https://github.com/rajugay/Compile-apps/actions','_blank')">Open all runs ↗</button>
     </div>
     <div class="note" style="margin-top:8px">
-      Repo ab <strong>public</strong> hai, isliye project list / run status / artifact download bina token ke chalenge.
-      Build <strong>trigger</strong> ke liye GitHub login (website par) ya token (dashboard me) chahiye —
-      GitHub API bina auth ke dispatch allow nahi karta.
+      GitHub login ke baad <strong>Run workflow</strong> dabao, <code>project_path = Apps/video-editor</code> bharo. Jo user is repo me
+      <strong>write access</strong> rakhta hai wo build chala sakta hai. Baaki logon ko chahiye apna <strong>fork</strong> banana —
+      fork me unka apna account owner hota hai, isliye unka login kaafi hai. Repo public hai, isliye project list / runs / artifacts
+     dashboard me bina token ke dikhte hain. Dashboard se button dabane ke liye apna PAT daalna padta hai (GitHub API bina auth ke dispatch nahi karti).
     </div>
   </section>
 
@@ -74,8 +76,9 @@
       </div>
     </div>
     <div class="note" style="margin-top:8px">
-      The token is stored <strong>only in this browser</strong> (localStorage) and sent only to <code>api.github.com</code>.
-      It is <strong>never</strong> put in this site's code, chat, or repo. Need scopes: <code>repo</code> (private repo) + <code>workflow</code>.
+      Har user apna <strong>apna</strong> token daalta hai — koi shared token nahi. Ye sirf usi browser ke localStorage me rehta hai
+      aur sirf <code>api.github.com</code> ko bheja jata hai. Code/chat/repo me kabhi nahi. Scopes: <code>repo</code> + <code>workflow</code>.
+      Token sirf tab kaam karega jab us user ko us repo me write access ho (ya wo apne fork me build kare).
     </div>
     <div class="row">
       <button onclick="saveToken()">Save token</button>
