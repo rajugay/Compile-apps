@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Build Dashboard — My Android Projects</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1117; --card:#171b24; --fg:#e7ecf3; --muted:#9aa6b7; --accent:#5eead4; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:22px 20px 8px; }
+  h1 { margin:0; font-size:22px; }
+  .sub { color:var(--muted); font-size:13px; margin-top:6px; }
+  main { max-width:1000px; margin:0 auto; padding:10px 16px 60px; }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  @media (max-width:760px){ .grid{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid #262c39; border-radius:14px; padding:18px; margin-top:16px; }
+  h2 { margin:0 0 12px; font-size:16px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:10px 12px; border-radius:10px; border:1px solid #303747; background:#0d1016; color:var(--fg); font:inherit; }
+  button { margin-top:14px; border:0; border-radius:10px; padding:10px 16px; background:var(--accent); color:#06251f; font-weight:700; cursor:pointer; }
+  button.secondary { background:#2b3344; color:var(--fg); }
+  button:disabled { opacity:.6; cursor:not-allowed; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row > * { flex:1; min-width:140px; }
+  .project { padding:10px 12px; border:1px solid #2a3140; border-radius:10px; margin-bottom:8px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; }
+  .project:hover { border-color:var(--accent); }
+  .project.active { border-color:var(--accent); background:#12221f; }
+  .pill { font-size:11px; color:var(--muted); }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:#0d1016; border:1px solid #262c39; border-radius:10px; padding:12px; max-height:260px; overflow:auto; color:#c8d3e0; }
+  .run { border:1px solid #2a3140; border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .run a { color:var(--accent); text-decoration:none; }
+  .status { font-size:12px; font-weight:700; }
+  .success { color:#5eead4; } .failure { color:#f87171; } .progress { color:#fbbf24; }
+  .msg { font-size:13px; margin-top:10px; color:var(--muted); }
+  code { background:#0d1016; padding:2px 5px; border-radius:5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Build Dashboard</h1>
+  <div class="sub">My Android Projects · local dashboard · uses your logged-in GitHub CLI</div>
+</header>
+<main>
+  <div class="grid">
+    <section class="card">
+      <h2>Projects</h2>
+      <div id="projects">Loading…</div>
+      <button class="secondary" onclick="loadProjects()">Refresh</button>
+    </section>
+
+    <section class="card">
+      <h2>Trigger build</h2>
+      <label>Project path</label>
+      <input id="project" placeholder="Apps/video-editor" />
+      <div class="row">
+        <div>
+          <label>Build type</label>
+          <select id="buildType"><option value="debug">debug</option><option value="release">release</option></select>
+        </div>
+        <div>
+          <label>Module (optional)</label>
+          <input id="module" placeholder="auto" />
+        </div>
+      </div>
+      <label>Gradle task override (optional)</label>
+      <input id="buildTask" placeholder=":app:assembleDebug" />
+      <button id="buildBtn" onclick="triggerBuild()">Run build</button>
+      <div class="msg" id="buildMsg"></div>
+    </section>
+
+    <section class="card">
+      <h2>Import source ZIP</h2>
+      <label>ZIP file path on this device</label>
+      <input id="zipPath" placeholder="/sdcard/Download/project.zip" />
+      <div class="row">
+        <div>
+          <label>Category</label>
+          <select id="category"><option>Apps</option><option>Games</option><option>Websites</option><option>Other</option></select>
+        </div>
+        <div>
+          <label>Project name (optional)</label>
+          <input id="zipName" placeholder="auto from zip" />
+        </div>
+      </div>
+      <label style="margin-top:10px"><input type="checkbox" id="overwrite" style="width:auto" /> Overwrite existing folder (careful)</label>
+      <button class="secondary" onclick="importZip()">Import ZIP</button>
+      <div class="msg" id="importMsg"></div>
+    </section>
+
+    <section class="card">
+      <h2>Recent runs</h2>
+      <div id="runs">Loading…</div>
+      <button class="secondary" onclick="loadRuns()">Refresh runs</button>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Artifacts for a run</h2>
+    <label>Run ID (from Recent runs)</label>
+    <input id="runId" placeholder="e.g. 47540452808" />
+    <button class="secondary" onclick="loadArtifacts()">Show artifacts</button>
+    <div id="artifacts"></div>
+  </section>
+
+  <section class="card">
+    <h2>Output</h2>
+    <pre id="output">Ready.</pre>
+  </section>
+</main>
+
+<script>
+const out = document.getElementById('output');
+function log(s){ out.textContent = (typeof s === 'string') ? s : JSON.stringify(s, null, 2); }
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(()=>({ok:false,error:'non-JSON response'}));
+  if(!r.ok || j.ok === false) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+function post(path, body){
+  return api(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+}
+function statusClass(s){ s=(s||'').toLowerCase(); return s==='success'?'success':s==='failure'?'failure':'progress'; }
+
+async function loadProjects(){
+  try{
+    const j = await api('/api/projects');
+    const box = document.getElementById('projects');
+    if(!j.projects.length){ box.innerHTML='No projects found.'; return; }
+    box.innerHTML = j.projects.map(p =>
+      `<div class="project" onclick="selectProject('${p.path.replace(/'/g,"\\'")}')">
+         <span>${p.path}</span><span class="pill">${p.type}</span>
+       </div>`).join('');
+    log({workspace:j.workspace, projects:j.projects});
+  }catch(e){ document.getElementById('projects').textContent='Error: '+e.message; log('Error: '+e.message); }
+}
+function selectProject(path){ document.getElementById('project').value = path; log('Selected: '+path); }
+
+async function triggerBuild(){
+  const btn=document.getElementById('buildBtn'); btn.disabled=true;
+  const msg=document.getElementById('buildMsg'); msg.textContent='Triggering…';
+  try{
+    const j = await post('/api/build', {
+      project_path: document.getElementById('project').value.trim(),
+      build_type: document.getElementById('buildType').value,
+      module: document.getElementById('module').value.trim(),
+      build_task: document.getElementById('buildTask').value.trim()
+    });
+    msg.textContent='Build triggered ✅';
+    log(j);
+    loadRuns();
+  }catch(e){ msg.textContent='Failed ❌'; log('Error: '+e.message); }
+  finally{ btn.disabled=false; }
+}
+
+async function importZip(){
+  const msg=document.getElementById('importMsg'); msg.textContent='Importing…';
+  try{
+    const j = await post('/api/import-zip', {
+      zip_path: document.getElementById('zipPath').value.trim(),
+      category: document.getElementById('category').value,
+      name: document.getElementById('zipName').value.trim(),
+      overwrite: document.getElementById('overwrite').checked
+    });
+    msg.textContent='Imported ✅'; log(j); loadProjects();
+  }catch(e){ msg.textContent='Failed ❌'; log('Error: '+e.message); }
+  finally{}
+}
+
+async function loadRuns(){
+  try{
+    const j = await api('/api/runs');
+    const box=document.getElementById('runs');
+    if(!j.runs.length){ box.innerHTML='No runs yet.'; return; }
+    box.innerHTML=j.runs.map(r=>`
+      <div class="run">
+        <div><strong>#${r.number}</strong> <span class="status ${statusClass(r.conclusion||r.status)}">${r.conclusion||r.status}</span></div>
+        <div class="pill">${r.workflowName} · ${r.displayTitle||''}</div>
+        <div><a href="${r.url}" target="_blank" rel="noreferrer">Open run ↗</a></div>
+        <button class="secondary" onclick="useRun('${r.databaseId}')">Show artifacts</button>
+      </div>`).join('');
+    log(j);
+  }catch(e){ document.getElementById('runs').textContent='Error: '+e.message; log('Error: '+e.message); }
+}
+function useRun(id){ document.getElementById('runId').value=id; loadArtifacts(); }
+
+async function loadArtifacts(){
+  const id=document.getElementById('runId').value.trim();
+  const box=document.getElementById('artifacts');
+  if(!id){ box.innerHTML='Enter a run ID first.'; return; }
+  box.innerHTML='Loading…';
+  try{
+    const j=await api('/api/artifacts/'+encodeURIComponent(id));
+    if(!j.artifacts.length){ box.innerHTML='No artifacts for this run.'; return; }
+    box.innerHTML=j.artifacts.map(a=>`
+      <div class="run">
+        <strong>${a.name}</strong> — ${(a.size_in_bytes/1048576).toFixed(1)} MB
+        <div><a href="${a.archive_download_url}" target="_blank" rel="noreferrer">Download zip ↗ (GitHub auth required)</a></div>
+      </div>`).join('');
+    log(j);
+  }catch(e){ box.innerHTML='Error: '+e.message; log('Error: '+e.message); }
+}
+
+loadProjects(); loadRuns();
+</script>
+</body>
+</html>

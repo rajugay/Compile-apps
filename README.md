@@ -79,3 +79,24 @@ It reads Gradle wrapper/AGP/SDK/NDK/JDK needs from project files and uses compat
 - Paths with spaces are supported.
 - The workflow installs compatible Android SDK packages (and NDK when needed for old AGP).
 - Original source projects are never deleted by the scripts.
+
+## Local Build Dashboard (web UI)
+
+A local web dashboard is included — no token is stored by the app; it uses your already logged-in GitHub CLI (`gh`).
+
+Start it:
+
+```bash
+cd /storage/emulated/0/My-Android-Projects
+python3 tools/dashboard/server.py
+```
+
+Then open **http://127.0.0.1:8787** in a browser on this device.
+
+Features:
+- Lists projects found in `Apps/`, `Games/`, `Websites/`, `Other/`
+- Triggers the manual GitHub Actions build for a selected project
+- Shows recent GitHub Actions runs and artifact download links
+- Imports a source ZIP into the workspace (with optional overwrite)
+
+If you want a different port: `PORT=9000 python3 tools/dashboard/server.py`
