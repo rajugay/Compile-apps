@@ -133,3 +133,9 @@ The **Build in my own account (fork + build)** button in the online dashboard do
 3. Switches the dashboard repository to that fork and dispatches `build-project.yml` there.
 
 Result: the project files and APK artifacts live in **that user's account**, not in `rajugay/Compile-apps`. If the fork's Actions are disabled, enable them under fork Settings → Actions → Allow all workflows and retry.
+
+## Full OAuth login (no PAT) — Cloudflare Worker
+
+`tools/dashboard-oauth/` contains a self-hosted Cloudflare Worker that serves the dashboard and handles GitHub OAuth web flow. Users log in on github.com with their own account (no PAT typed anywhere); their token lives in an HttpOnly cookie. See `tools/dashboard-oauth/README.md` for GitHub OAuth App + `wrangler` setup.
+
+It is not deployed here because deployment requires the owner's Cloudflare login and a GitHub OAuth App client secret.

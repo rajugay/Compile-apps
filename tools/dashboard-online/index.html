@@ -64,7 +64,21 @@
   </section>
 
   <section class="card">
-    <h2>1 · Build in my own account (fork + build)</h2>
+    <h2>1 · Full OAuth login (self-hosted, no PAT)</h2>
+    <div class="note">
+      Apna Cloudflare Worker deploy karke yahan pure <strong>Login with GitHub</strong> (password/PAT nahi) chal sakta hai.
+      Setup guide: <a href="https://github.com/rajugay/Compile-apps/blob/master/tools/dashboard-oauth/README.md" target="_blank" rel="noreferrer">OAuth Worker setup ↗</a>
+    </div>
+    <label>Worker dashboard URL</label>
+    <input id="workerUrl" placeholder="https://<name>.<account>.workers.dev/" />
+    <div class="row">
+      <button onclick="openOAuth()">Open OAuth dashboard</button>
+      <button class="secondary" onclick="saveWorkerUrl()">Save URL</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Build in my own account (fork + build)</h2>
     <div class="note">
       Apna GitHub token (apne hi account ka) save karo, phir ye button <code>&lt;tum&gt;/Compile-apps</code> fork banakar
       usi fork me build chalayega. Source aur APK <strong>tumhare account</strong> me rahenge — mere account me kuch nahi badlega.
@@ -74,7 +88,7 @@
   </section>
 
   <section class="card">
-    <h2>2 · GitHub access</h2>
+    <h2>3 · GitHub access</h2>
     <div class="row">
       <div>
         <label>Repository (owner/repo)</label>
@@ -100,13 +114,13 @@
 
   <div class="grid">
     <section class="card">
-      <h2>3 · Projects</h2>
+      <h2>4 · Projects</h2>
       <button class="secondary" onclick="loadProjects()">Load projects</button>
       <div id="projects" style="margin-top:10px" class="note">Enter token, then load projects.</div>
     </section>
 
     <section class="card">
-      <h2>4 · Trigger build</h2>
+      <h2>5 · Trigger build</h2>
       <label>Project path</label>
       <input id="project" value="Apps/video-editor" placeholder="Apps/video-editor" />
       <div class="row">
@@ -126,13 +140,13 @@
     </section>
 
     <section class="card">
-      <h2>5 · Recent runs</h2>
+      <h2>6 · Recent runs</h2>
       <button class="secondary" onclick="loadRuns()">Refresh runs</button>
       <div id="runs" style="margin-top:10px" class="note">—</div>
     </section>
 
     <section class="card">
-      <h2>6 · Artifacts</h2>
+      <h2>7 · Artifacts</h2>
       <label>Run ID</label>
       <input id="runId" placeholder="e.g. 47540452808" />
       <button class="secondary" onclick="loadArtifacts()">Show artifacts</button>
@@ -140,7 +154,7 @@
     </section>
 
     <section class="card">
-      <h2>7 · Upload source ZIP</h2>
+      <h2>8 · Upload source ZIP</h2>
       <div class="note">
         Uploads a ZIP to <code>Incoming/&lt;Category&gt;--&lt;name&gt;.zip</code>. The <code>Import Incoming ZIP</code> workflow
         extracts it into the chosen folder. Existing folders are never overwritten.
@@ -198,6 +212,8 @@ const sleep=ms=>new Promise(res=>setTimeout(res,ms));
 function statusClass(s){ s=(s||'').toLowerCase(); return s==='success'?'success':s==='failure'?'failure':'progress'; }
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+function saveWorkerUrl(){ const u=$('workerUrl').value.trim(); localStorage.setItem('compile-apps-worker',u); log('Worker URL saved in this browser.'); }
+function openOAuth(){ const u=$('workerUrl').value.trim()||localStorage.getItem('compile-apps-worker')||''; if(!u){ log('Pehle apna deployed Worker URL daalo.'); return; } window.open(u.replace(/\/$/,'')+'/','_blank'); }
 async function checkAuth(){
   if(!token()){
     $('authMsg').textContent='No token: read-only mode. Repo public hai — project list, runs aur artifacts bina token ke chalenge; build trigger ke liye quick links ya token use karo.';
@@ -342,6 +358,7 @@ async function buildInMyAccount(){
 }
 
 if(token()){ $('token').value='••••••••'; }
+$('workerUrl').value=localStorage.getItem('compile-apps-worker')||'';
 checkAuth();
 </script>
 </body>
