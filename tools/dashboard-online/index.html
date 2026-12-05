@@ -46,6 +46,22 @@
 </header>
 <main>
   <section class="card">
+    <h2>0 · No-token mode (quick links)</h2>
+    <div class="note">
+      Bina token ke aap GitHub ki apni website se build chala sakte ho (aapka normal GitHub login kaafi hai):
+    </div>
+    <div class="row">
+      <button class="secondary" onclick="window.open('https://github.com/rajugay/Compile-apps/actions/workflows/build-project.yml','_blank')">Open manual build page ↗</button>
+      <button class="secondary" onclick="window.open('https://github.com/rajugay/Compile-apps/actions','_blank')">Open all runs ↗</button>
+    </div>
+    <div class="note" style="margin-top:8px">
+      Is dashboard me project list / run status / artifact download dikhane ke liye token chahiye <strong>kabhi</strong> jab repo private hai.
+      Agar repo public kiya jaye to ye read features bina token ke chalenge. Build <strong>trigger</strong> ke liye
+      GitHub login (website par) ya token (dashboard me) dono me se koi ek chahiye — GitHub API bina auth ke dispatch allow nahi karta.
+    </div>
+  </section>
+
+  <section class="card">
     <h2>1 · GitHub access</h2>
     <div class="row">
       <div>
@@ -164,13 +180,16 @@ function statusClass(s){ s=(s||'').toLowerCase(); return s==='success'?'success'
 function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 async function checkAuth(){
+  if(!token()){
+    $('authMsg').textContent='No token: read-only mode. Public repo ho to project list/runs/artifacts bina token ke chalenge; build trigger ke liye upar wale quick links ya token use karo.';
+    loadProjects(); loadRuns(); return;
+  }
   try{ const u=await api('/user'); $('authMsg').textContent='Authenticated as '+u.login; log({login:u.login,repo:repo()}); loadProjects(); loadRuns(); }
   catch(e){ $('authMsg').textContent='Auth failed: '+e.message; log('Auth failed: '+e.message); }
 }
 
 async function loadProjects(){
   const box=$('projects');
-  if(!token()){ box.textContent='Enter and save a token first.'; return; }
   box.textContent='Loading…';
   try{
     const data=await api(`/repos/${repo()}/git/trees/master?recursive=1`);
@@ -181,7 +200,7 @@ async function loadProjects(){
       if(m) paths.add(m[1]+'/'+m[2]);
     }
     const list=[...paths].sort();
-    if(!list.length){ box.innerHTML='No projects found with a token that can read this private repo.'; return; }
+    if(!list.length){ box.innerHTML='No projects found. Private repo ke liye token save karo (ya repo public karo).'; return; }
     box.innerHTML=list.map(p=>`<div class="project" onclick="selectProject('${esc(p)}')"><span>${esc(p)}</span><span class="pill">select</span></div>`).join('');
     log({repo:repo(),projects:list});
   }catch(e){ box.textContent='Error: '+e.message; log('Error: '+e.message); }
@@ -190,6 +209,10 @@ function selectProject(p){ $('project').value=p; log('Selected: '+p); }
 
 async function triggerBuild(){
   const b=$('buildBtn'); b.disabled=true; $('buildMsg').textContent='Triggering…';
+  if(!token()){
+    $('buildMsg').innerHTML='Bina token ke API se build trigger nahi ho sakta. Upar wale <strong>Open manual build page</strong> se GitHub par apne login se chalao, ya token save karo.';
+    b.disabled=false; return;
+  }
   try{
     const inputs={project_path:$('project').value.trim(),build_type:$('buildType').value};
     const m=$('module').value.trim(), t=$('buildTask').value.trim();
@@ -203,7 +226,6 @@ async function triggerBuild(){
 }
 
 async function loadRuns(){
-  if(!token()){ $('runs').textContent='Enter token first.'; return; }
   try{
     const d=await api(`/repos/${repo()}/actions/runs?per_page=10`);
     if(!d.workflow_runs.length){ $('runs').innerHTML='No runs yet.'; return; }
@@ -259,7 +281,8 @@ async function uploadZip(){
   }catch(e){ $('zipMsg').textContent='Failed ❌ '+e.message; log('Error: '+e.message); }
 }
 
-if(token()){ $('token').value='••••••••'; checkAuth(); }
+if(token()){ $('token').value='••••••••'; }
+checkAuth();
 </script>
 </body>
 </html>
