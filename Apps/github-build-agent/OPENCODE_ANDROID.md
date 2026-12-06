@@ -1,7 +1,16 @@
-# OpenCode on Android (Anti Gem 2.9)
+# OpenCode on Android (Anti Gem 3.0)
 
-Anti Gem runs a **real OpenCode server** on the phone through Termux, in the
-background, and is its only UI. There is no terminal tab and no shell input.
+Anti Gem 3.0 bundles the runtime **inside the APK** (default): proot + the
+aarch64 OpenCode 1.17.9 binary ship in `jniLibs/arm64-v8a` under `lib*.so`
+names, fetched checksum-pinned at build time by `ci-prepare.sh` (too large
+to commit). `RuntimeService` (foreground service) runs
+`proot -b <tmp>:/tmp libopencode_bin.so serve --hostname 127.0.0.1 --port <port>`
+with `PROOT_LOADER`/`PROOT_TMP_DIR` pointing at bundled copies and
+`LD_PRELOAD=libtalloc.so:libtagfix.so`; it only reports ONLINE after a real
+HTTP probe. The Terminal tab is a persistent `/system/bin/sh` (mksh+toybox)
+session in app-private storage with `opencode`/`oc` helpers (line-oriented:
+no PTY, so full-screen TUIs are out). The Termux flow below remains as an
+optional fallback; no Termux installation is required any more.
 
 ## How it works
 

@@ -41,9 +41,10 @@ public final class Ui {
             onAccent, green, red, amber, userBg, inputBg;
 
     /** Main tab order; swipe direction and activity transitions follow it. */
-    private static final String[] TAB_KEYS = {"home", "ai", "projects", "github"};
+    private static final String[] TAB_KEYS = {"home", "ai", "terminal", "projects", "github"};
     private static final Class<?>[] TAB_CLASSES = {
-            HomeActivity.class, ChatActivity.class, MainActivity.class, GitHubActivity.class
+            HomeActivity.class, ChatActivity.class, TerminalActivity.class,
+            MainActivity.class, GitHubActivity.class
     };
 
     public Ui(Context ctx) {
@@ -266,6 +267,8 @@ public final class Ui {
                 "home".equals(active), "home"));
         bar.addView(tab(a, "AI", R.drawable.ic_ai,
                 "ai".equals(active), "ai"));
+        bar.addView(tab(a, "Terminal", R.drawable.ic_terminal,
+                "terminal".equals(active), "terminal"));
         bar.addView(tab(a, "Projects", R.drawable.ic_projects,
                 "projects".equals(active), "projects"));
         bar.addView(tab(a, "GitHub", R.drawable.ic_github,

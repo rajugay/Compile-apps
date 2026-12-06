@@ -162,6 +162,12 @@ jobs:
             exit 0
           fi
           cd "$ANDROID_ROOT"
+          # Projects that bundle native runtimes fetch them at build time
+          # (too large to commit); ci-prepare.sh is a no-op for other projects.
+          if [ -f "$GITHUB_WORKSPACE/$PROJECT_PATH/ci-prepare.sh" ]; then
+            echo "Running $PROJECT_PATH/ci-prepare.sh"
+            bash "$GITHUB_WORKSPACE/$PROJECT_PATH/ci-prepare.sh"
+          fi
           chmod +x ./gradlew || true
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           {

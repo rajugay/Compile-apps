@@ -48,7 +48,8 @@ import java.util.concurrent.Executors;
  *    START / STOP / RESTART controls and a health check before "ONLINE".
  * Models are discovered from the backend, never invented.
  */
-public class ChatActivity extends Activity implements TermuxManager.Callback {
+public class ChatActivity extends Activity
+        implements TermuxManager.Callback, LocalRuntime.Listener {
 
     private static final String MODELS_URL =
             "https://models.github.ai/inference/chat/completions";
@@ -173,6 +174,7 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     protected void onResume() {
         super.onResume();
         TermuxManager.setCallback(this);
+        LocalRuntime.setListener(this);
         syncPendingTermux();
         renderServer();
         // Re-check on every resume (including returning from runtime setup) so
@@ -183,6 +185,7 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     /** Only probe when the configured runtime can actually have a listener. */
     private boolean canProbe() {
         if (ocBase().isEmpty() || !ocActive()) return false;
+        if (localMode()) return LocalRuntime.available(this);
         if (!termuxMode()) return true;
         return prefs.getBoolean("termux_ready", false)
                 && TermuxManager.installed(this)
@@ -193,6 +196,7 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     protected void onPause() {
         super.onPause();
         TermuxManager.clearCallback(this);
+        LocalRuntime.clearListener(this);
     }
 
     @Override
@@ -423,6 +427,10 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     }
 
     private void onStartServer() {
+        if (localMode()) {
+            startLocalServer(false);
+            return;
+        }
         if (termuxMode()) {
             startTermuxServer(false);
             return;
@@ -433,6 +441,59 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         }
         prefs.edit().putBoolean("oc_enabled", true).apply();
         checkServer(true);
+    }
+
+    /* ------------------------------------------------------ bundled runtime */
+
+    private void startLocalServer(boolean restart) {
+        if (!LocalRuntime.available(this)) {
+            setServerState(ST_OFFLINE, "Built-in runtime files missing from this APK", 0);
+            toast("Bundled runtime missing · reinstall Anti Gem");
+            return;
+        }
+        autoStartTried = true;
+        prefs.edit().putBoolean("oc_enabled", true).apply();
+        setServerState(ST_CHECKING, (restart ? "Restarting" : "Starting")
+                + " built-in runtime on 127.0.0.1:" + termuxPort() + "…", 0);
+        LocalRuntime.start(this, Integer.parseInt(termuxPort()));
+        // The service reports running only after its own health probe. This
+        // covers the case where it was already up and the listener missed it.
+        uiHandler.postDelayed(() -> {
+            if (localMode()) checkServer(false);
+        }, 2500);
+    }
+
+    private void stopLocalServer() {
+        prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+        setServerState(ST_STOPPED, "Stopped by you", 0);
+        LocalRuntime.stop(this);
+    }
+
+    private void restartLocalServer() {
+        prefs.edit().putBoolean("oc_enabled", true).remove("oc_session_id").apply();
+        setServerState(ST_CHECKING, "Restarting the built-in runtime…", 0);
+        LocalRuntime.stop(this);
+        uiHandler.postDelayed(() -> {
+            if (!localMode() || !prefs.getBoolean("oc_enabled", true)) return;
+            LocalRuntime.start(this, Integer.parseInt(termuxPort()));
+        }, 800);
+    }
+
+    @Override
+    public void onRuntimeChanged(String state, String detail) {
+        if (!localMode()) return;
+        if ("running".equals(state)) {
+            if (!ST_ONLINE.equals(serverState)) checkServer(true);
+        } else if ("starting".equals(state)) {
+            setServerState(ST_CHECKING, "Starting built-in runtime · " + detail, 0);
+        } else if ("stopped".equals(state)) {
+            if (!prefs.getBoolean("oc_enabled", true)) {
+                setServerState(ST_STOPPED, detail, 0);
+            }
+        } else if ("error".equals(state) || "unavailable".equals(state)) {
+            setServerState(ST_OFFLINE, detail, 0);
+            toast(firstLine(detail));
+        }
     }
 
     private void startTermuxServer(final boolean restart) {
@@ -482,6 +543,17 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     }
 
     private void onStopServer() {
+        if (localMode()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Stop the built-in server?")
+                    .setMessage("This stops the OpenCode process running inside "
+                            + "Anti Gem. Chat goes offline until you tap START again. "
+                            + "No other app or server is touched.")
+                    .setPositiveButton("Stop", (d, w) -> stopLocalServer())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
         if (termuxMode()) {
             if (termuxBusy) {
                 toast("A Termux command is already running");
@@ -531,6 +603,16 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     }
 
     private void onRestartServer() {
+        if (localMode()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Restart the built-in server?")
+                    .setMessage("The bundled OpenCode process is stopped and started "
+                            + "again. Any in-flight chat request will fail.")
+                    .setPositiveButton("Restart", (d, w) -> restartLocalServer())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
         if (termuxMode()) {
             if (termuxBusy) {
                 toast("A Termux command is already running");
@@ -658,12 +740,20 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     private void renderServer() {
         if (providerBadge != null) {
             providerBadge.setText(ocActive()
-                    ? (termuxMode() ? "TERMUX" : "OPENCODE") : "API");
+                    ? (localMode() ? "BUILT-IN" : termuxMode() ? "TERMUX" : "OPENCODE")
+                    : "API");
         }
         if (input != null) {
             input.setHint(ocActive() ? "Message opencode…" : "Message AI…");
         }
         if (serverStrip == null || serverStatus == null) return;
+
+        if (localMode() && !LocalRuntime.available(this)) {
+            serverStatus.setText("Built-in runtime missing");
+            serverDetail.setText("Reinstall Anti Gem · this APK has no runtime");
+            serverDot.setBackground(ui.pill(ui.red, 10, 0));
+            return;
+        }
 
         if (termuxMode() && !TermuxManager.installed(this)) {
             serverStatus.setText("Termux is not installed");
@@ -687,18 +777,21 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         switch (serverState) {
             case ST_ONLINE:
                 serverStatus.setText(ocActive()
-                        ? (termuxMode() ? "ONLINE · Termux runtime" : "ONLINE · OpenCode server")
+                        ? (localMode() ? "ONLINE · built-in runtime"
+                        : termuxMode() ? "ONLINE · Termux runtime" : "ONLINE · OpenCode server")
                         : "ONLINE · integration stopped");
                 serverDetail.setText(serverInfo + (serverMs > 0 ? " · " + serverMs + " ms" : ""));
                 serverDot.setBackground(ui.pill(ui.green, 10, 0));
                 break;
             case ST_CHECKING:
-                serverStatus.setText(termuxBusy ? "Starting Termux runtime…" : "Checking server…");
+                serverStatus.setText(localMode() ? "Starting built-in runtime…"
+                        : termuxBusy ? "Starting Termux runtime…" : "Checking server…");
                 serverDetail.setText(serverInfo);
                 serverDot.setBackground(ui.pill(ui.amber, 10, 0));
                 break;
             case ST_OFFLINE:
-                serverStatus.setText("OFFLINE · " + (termuxMode() ? "Termux runtime" : "OpenCode server"));
+                serverStatus.setText("OFFLINE · " + (localMode() ? "built-in runtime"
+                        : termuxMode() ? "Termux runtime" : "OpenCode server"));
                 serverDetail.setText(serverInfo);
                 serverDot.setBackground(ui.pill(ui.red, 10, 0));
                 break;
@@ -708,8 +801,11 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
                 serverDot.setBackground(ui.pill(MUTED, 10, 0));
                 break;
             default:
-                serverStatus.setText(termuxMode() ? "Termux runtime" : "OpenCode server");
-                serverDetail.setText(termuxMode()
+                serverStatus.setText(localMode() ? "Built-in runtime"
+                        : termuxMode() ? "Termux runtime" : "OpenCode server");
+                serverDetail.setText(localMode()
+                        ? "127.0.0.1:" + termuxPort() + " · tap START"
+                        : termuxMode()
                         ? "127.0.0.1:" + termuxPort() + " · tap START"
                         : "Tap START to connect");
                 serverDot.setBackground(ui.pill(MUTED, 10, 0));
@@ -733,7 +829,14 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     private void showServerInfo() {
         String base = ocBase();
         StringBuilder sb = new StringBuilder();
-        if (termuxMode()) {
+        if (localMode()) {
+            sb.append("Runtime: built into Anti Gem (no Termux)\n");
+            sb.append("Runtime files: ")
+                    .append(LocalRuntime.available(this) ? "present" : "missing")
+                    .append('\n');
+            sb.append("Service state: ").append(LocalRuntime.state(this)).append('\n');
+            sb.append("Log: files/runtime.log (app-private)\n");
+        } else if (termuxMode()) {
             sb.append("Runtime: Termux (background, this phone)\n");
             sb.append("Termux: ")
                     .append(TermuxManager.installed(this)
@@ -751,7 +854,12 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         sb.append("State: ").append(serverState.toUpperCase(Locale.US)).append('\n');
         if (!serverInfo.isEmpty()) sb.append("Detail: ").append(serverInfo).append('\n');
         if (serverMs > 0) sb.append("Latency: ").append(serverMs).append(" ms\n");
-        sb.append('\n').append(termuxMode()
+        sb.append('\n').append(localMode()
+                ? "START boots the bundled opencode serve process in a foreground\n"
+                + "service and health-checks it.\n"
+                + "STOP stops only that bundled process.\n"
+                + "RESTART replaces it and reconnects."
+                : termuxMode()
                 ? "START starts the managed opencode serve process in Termux and health-checks it.\n"
                 + "STOP stops only that managed process.\n"
                 + "RESTART replaces it and reconnects."
@@ -759,14 +867,21 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
                 + "STOP disconnects and falls back to the API endpoint.\n"
                 + "RESTART clears the OpenCode session and reconnects.");
         new AlertDialog.Builder(this)
-                .setTitle(termuxMode() ? "Termux runtime" : "OpenCode server")
+                .setTitle(localMode() ? "Built-in runtime"
+                        : termuxMode() ? "Termux runtime" : "OpenCode server")
                 .setMessage(sb.toString())
-                .setPositiveButton(termuxMode() ? "Runtime setup" : "Configure",
+                .setPositiveButton(localMode() ? "AI settings"
+                                : termuxMode() ? "Runtime setup" : "Configure",
                         (d, w) -> {
                             if (termuxMode()) openRuntimeSetup();
                             else providerDialog();
                         })
-                .setNeutralButton("AI settings", (d, w) -> providerDialog())
+                .setNeutralButton(localMode() ? "Terminal" : "AI settings",
+                        (d, w) -> {
+                            if (localMode()) startActivity(new Intent(this,
+                                    TerminalActivity.class));
+                            else providerDialog();
+                        })
                 .setNegativeButton("Close", null)
                 .show();
     }
@@ -839,8 +954,24 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         return u.isEmpty() ? MODELS_URL : u;
     }
 
+    /** "local" (bundled in this APK, default), "termux" (optional) or "remote". */
+    private String runtimeMode() {
+        String m = prefs.getString("oc_mode", "");
+        if ("local".equals(m) || "termux".equals(m) || "remote".equals(m)) return m;
+        if (prefs.getBoolean("oc_termux", false)) return "termux";
+        String u = prefs.getString("oc_url", "").trim();
+        if (!u.isEmpty() && !u.contains("127.0.0.1") && !u.contains("localhost")) {
+            return "remote";
+        }
+        return "local";
+    }
+
+    private boolean localMode() {
+        return "local".equals(runtimeMode());
+    }
+
     private boolean termuxMode() {
-        return prefs.getBoolean("oc_termux", false);
+        return "termux".equals(runtimeMode());
     }
 
     private String termuxPort() {
@@ -849,6 +980,7 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     }
 
     private String ocBase() {
+        if (localMode()) return LocalRuntime.base(this);
         if (termuxMode()) return "http://127.0.0.1:" + termuxPort();
         String u = prefs.getString("oc_url", "").trim();
         if (u.isEmpty()) return "";
@@ -1215,6 +1347,25 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         }
 
         boolean hasKey = !token.isEmpty() || !apiKey().isEmpty();
+
+        if (localMode()) {
+            if (!LocalRuntime.available(this)) {
+                toast("Bundled runtime missing · reinstall Anti Gem");
+                return;
+            }
+            if (serverState != ST_ONLINE) {
+                if (serverState == ST_CHECKING) {
+                    toast("Still starting the built-in runtime\u2026");
+                } else if (serverState == ST_UNCONFIGURED) {
+                    checkServer(true);
+                } else {
+                    toast("Starting the built-in runtime; try sending again in a moment");
+                    startLocalServer(false);
+                }
+                return;
+            }
+        }
+
         if (!hasKey && !ocActive()) {
             toast("Add a GitHub token, an API key, or an OpenCode server in ⚙");
             return;
@@ -1493,6 +1644,15 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
      * screen instance instead of leaving a dead OFFLINE state after a reboot.
      */
     private void maybeRecoverTermux() {
+        if (localMode()) {
+            if (autoStartTried) return;
+            if (!prefs.getBoolean("oc_enabled", true)) return;
+            if (!LocalRuntime.available(this)) return;
+            autoStartTried = true;
+            setServerState(ST_CHECKING, "Server was not running · starting built-in runtime…", 0);
+            startLocalServer(false);
+            return;
+        }
         if (!termuxMode() || autoStartTried || termuxBusy) return;
         if (!prefs.getBoolean("oc_enabled", true)) return;
         if (!prefs.getBoolean("termux_ready", false)) return;
@@ -1682,20 +1842,24 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         Spinner mode = new Spinner(this);
         ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Termux on this phone (background)",
+                new String[]{"Built-in (this app, recommended)",
+                        "Termux on this phone (fallback)",
                         "Remote server (PC / LAN)"});
         mode.setAdapter(modeAdapter);
-        mode.setSelection(termuxMode() ? 0 : 1);
+        mode.setSelection(localMode() ? 0 : termuxMode() ? 1 : 2);
         box.addView(mode);
-        box.addView(hint(termuxMode()
+        box.addView(hint(localMode()
+                ? "OpenCode ships inside this APK and runs in a foreground service. "
+                + "No Termux and no other app is needed."
+                : termuxMode()
                 ? "OpenCode runs inside Termux on this phone; Anti Gem starts and stops it."
                 : "Anti Gem connects to an `opencode serve` instance over HTTP."));
 
-        EditText port = field("Termux port (1024–65535)", termuxPort(), false);
+        EditText port = field("Server port (1024–65535)", termuxPort(), false);
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
         box.addView(port);
 
-        EditText ocUrl = field("Remote server URL (remote mode)",
+        EditText ocUrl = field("Remote server URL (remote mode only)",
                 prefs.getString("oc_remote_url", ""), false);
         ocUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(ocUrl);
@@ -1708,7 +1872,7 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
                 Secret.get(this, prefs, "oc_pass"), true);
         box.addView(ocPass);
 
-        TextView setup = text("Runtime setup, permissions and server log ›", 12, ACCENT, true);
+        TextView setup = text("Termux fallback setup (optional) ›", 12, ACCENT, true);
         setup.setPadding(0, dp(12), 0, dp(2));
         box.addView(setup);
 
@@ -1720,9 +1884,9 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         });
         box.addView(reset);
 
-        box.addView(hint("Termux mode never uses a terminal UI: Anti Gem sends fixed "
-                + "RUN_COMMAND scripts and shows their real output here and in runtime setup. "
-                + "Leave Termux mode off to use the API above."));
+        box.addView(hint("Built-in mode starts the bundled server on 127.0.0.1 only. "
+                + "Termux mode is an optional fallback and never uses a terminal UI. "
+                + "API keys above are separate from the OpenCode provider key."));
 
         ScrollView sc = new ScrollView(this);
         sc.addView(box);
@@ -1805,8 +1969,13 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
                               Spinner mode, EditText port, EditText ocUrl,
                               EditText ocUser, EditText ocPass,
                               boolean loadModels) {
-        boolean oldTermux = prefs.getBoolean("oc_termux", false);
-        boolean newTermux = mode.getSelectedItemPosition() == 0;
+        String oldMode = runtimeMode();
+        int idx = mode.getSelectedItemPosition();
+        String newMode = idx == 0 ? "local" : idx == 1 ? "termux" : "remote";
+        boolean newLocal = "local".equals(newMode);
+        boolean newTermux = "termux".equals(newMode);
+        boolean newRemote = "remote".equals(newMode);
+
         String oldPort = prefs.getString("oc_port", "4096");
         String portText = port.getText().toString().trim();
         int portNumber;
@@ -1823,38 +1992,45 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
 
         String oldOc = prefs.getString("oc_url", "");
         String remoteUrl = ocUrl.getText().toString().trim();
-        String newOc = newTermux ? "http://127.0.0.1:" + newPort : remoteUrl;
+        String newOc = newRemote ? remoteUrl : "http://127.0.0.1:" + newPort;
         String oldAiUrl = prefs.getString("ai_url", MODELS_URL);
         String newAiUrl = url.getText().toString().trim();
         String newModel = model.getText().toString().trim();
 
-        if (oldTermux != newTermux || (newTermux && !newPort.equals(oldPort))
-                || !newOc.equals(oldOc)) {
-            newModel = ""; // a model id from another backend/port is not valid
-        }
+        boolean changed = !newMode.equals(oldMode)
+                || (!newRemote && !newPort.equals(oldPort))
+                || (newRemote && !newOc.equals(oldOc));
+        if (changed) newModel = ""; // a model id from another backend is not valid
 
         SharedPreferences.Editor e = prefs.edit()
                 .putString("ai_url", newAiUrl)
+                .putString("oc_mode", newMode)
                 .putString("oc_url", newOc)
                 .putString("oc_remote_url", remoteUrl)
                 .putString("oc_port", newPort)
                 .putString("oc_user", ocUser.getText().toString().trim())
                 .putBoolean("oc_termux", newTermux)
+                .putBoolean("oc_local", newLocal)
                 .putBoolean("oc_enabled", true);
         if (!newAiUrl.equals(oldAiUrl)) {
             e.remove("ai_models");
         }
-        if (oldTermux != newTermux || (newTermux && !newPort.equals(oldPort))
-                || !newOc.equals(oldOc)) {
+        if (changed) {
             e.remove("oc_session_id").remove("oc_models").remove("oc_model");
         }
-        if (!newTermux && newOc.isEmpty()) e.putString("ai_model", newModel);
+        if (newRemote && newOc.isEmpty()) e.putString("ai_model", newModel);
         else e.putString("oc_model", newModel);
         e.apply();
         Secret.put(this, prefs, "ai_key", key.getText().toString().trim());
         Secret.put(this, prefs, "oc_pass", ocPass.getText().toString().trim());
 
-        if (newTermux) {
+        if (!newLocal && "local".equals(oldMode)) {
+            LocalRuntime.stop(this);
+        }
+
+        if (newLocal) {
+            setServerState(ST_CHECKING, "Built-in runtime on 127.0.0.1:" + newPort, 0);
+        } else if (newTermux) {
             setServerState(ST_CHECKING, "Termux runtime on 127.0.0.1:" + newPort, 0);
         } else if (newOc.isEmpty()) {
             setServerState(ST_UNCONFIGURED, "", 0);
@@ -1863,12 +2039,13 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
             checkServer(false);
         }
         setModelChoices(newModel);
-        toast(newTermux
-                ? "Saved · Termux runtime"
-                : newOc.isEmpty() ? "Saved · API mode" : "Saved · remote OpenCode");
+        toast(newRemote
+                ? (newOc.isEmpty() ? "Saved · API mode" : "Saved · remote OpenCode")
+                : newTermux ? "Saved · Termux fallback" : "Saved · built-in runtime");
 
         if (loadModels) {
-            if (newTermux) startTermuxServer(false);
+            if (newLocal) startLocalServer(false);
+            else if (newTermux) startTermuxServer(false);
             else refreshModels(true);
         }
     }

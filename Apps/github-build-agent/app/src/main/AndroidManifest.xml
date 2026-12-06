@@ -2,11 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
-    <!-- Granted by the user in Android Settings; lets Anti Gem run its fixed
-         setup/server scripts in Termux. Termux must also allow external apps. -->
+    <!-- Optional fallback: Termux is not bundled and not required. -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
     <queries>
@@ -15,6 +17,7 @@
 
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:usesCleartextTraffic="true"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
@@ -53,6 +56,23 @@
             android:exported="false"
             android:label="OpenCode runtime"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".TerminalActivity"
+            android:exported="false"
+            android:label="Terminal"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Owns the bundled OpenCode process so backgrounding Anti Gem does
+             not freeze or kill the local server. -->
+        <service
+            android:name=".RuntimeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started local AI server on 127.0.0.1" />
+        </service>
 
         <receiver
             android:name=".TermuxResultReceiver"
