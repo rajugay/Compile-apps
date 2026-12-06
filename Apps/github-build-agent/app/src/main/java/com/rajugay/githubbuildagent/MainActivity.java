@@ -112,7 +112,9 @@ public class MainActivity extends Activity {
         if (!token.isEmpty()) {
             log("Found saved login" + (login.isEmpty() ? "" : " (" + login + ")") + ".");
             // A saved login goes straight to the GitHub screen; Builder is one tap away.
-            main.post(() -> startActivity(new Intent(this, GitHubActivity.class)));
+            if (!getIntent().getBooleanExtra("no_auto_github", false)) {
+                main.post(() -> startActivity(new Intent(this, GitHubActivity.class)));
+            }
             runAsync(this::resumeSetup);
         } else {
             log("1) Login with a GitHub token  (or with an OAuth Client ID).");

@@ -182,7 +182,13 @@ public class GitHubActivity extends Activity {
         bar.addView(navItem("Repos", this::showHome));
         bar.addView(navItem("Chat", () -> startActivity(new Intent(this, ChatActivity.class))));
         bar.addView(navItem("Terminal", () -> startActivity(new Intent(this, TerminalActivity.class))));
-        bar.addView(navItem("Builder", () -> finish()));
+        bar.addView(navItem("Builder", () -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra("no_auto_github", true);
+            startActivity(i);
+            finish();
+        }));
         return bar;
     }
 

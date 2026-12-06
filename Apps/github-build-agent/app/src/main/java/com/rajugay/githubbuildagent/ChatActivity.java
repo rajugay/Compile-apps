@@ -159,8 +159,12 @@ public class ChatActivity extends Activity {
         rail.addView(railItem("Chat", true, () -> {}));
         rail.addView(railItem("Repos", false,
                 () -> startActivity(new Intent(this, GitHubActivity.class))));
-        rail.addView(railItem("Build", false,
-                () -> startActivity(new Intent(this, MainActivity.class))));
+        rail.addView(railItem("Build", false, () -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra("no_auto_github", true);
+            startActivity(i);
+        }));
         rail.addView(railItem("Term", false,
                 () -> startActivity(new Intent(this, TerminalActivity.class))));
         return rail;
