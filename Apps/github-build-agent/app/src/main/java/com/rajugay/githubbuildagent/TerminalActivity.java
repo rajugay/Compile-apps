@@ -138,6 +138,14 @@ public class TerminalActivity extends Activity {
         input.setBackground(inputBg());
         input.setPadding(dp(12), dp(8), dp(12), dp(8));
         input.setTypeface(Typeface.MONOSPACE);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                submit();
+                return true;
+            }
+            return false;
+        });
         row.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 

@@ -1,6 +1,7 @@
 package com.rajugay.githubbuildagent;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -157,6 +158,7 @@ public class ChatActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         rail.addView(railItem("Chat", true, () -> {}));
+        rail.addView(railItem("+Repo", false, this::newRepoPrompt));
         rail.addView(railItem("Repos", false,
                 () -> startActivity(new Intent(this, GitHubActivity.class))));
         rail.addView(railItem("Build", false, () -> {
@@ -221,6 +223,14 @@ public class ChatActivity extends Activity {
         input.setBackground(inputBg());
         input.setPadding(dp(12), dp(8), dp(12), dp(8));
         input.setMaxLines(4);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                send();
+                return true;
+            }
+            return false;
+        });
         row.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -246,6 +256,13 @@ public class ChatActivity extends Activity {
             return;
         }
         input.setText("");
+
+        if (text.startsWith("/")) {
+            addBubble("You", text, true);
+            handleCommand(text);
+            return;
+        }
+
         addBubble("You", text, true);
         spinner.setVisibility(View.VISIBLE);
 
@@ -299,6 +316,151 @@ public class ChatActivity extends Activity {
                 });
             }
         });
+    }
+
+    /* --------------------------------------------------- quick GitHub actions */
+
+    private void handleCommand(String cmd) {
+        String lower = cmd.trim().toLowerCase();
+        if (lower.equals("/help")) {
+            addBubble("Assistant", "Commands:\n"
+                    + "/repo <name> [public]  create a repository\n"
+                    + "/repos                  list latest repositories\n"
+                    + "/runs <owner/repo>      recent workflow runs\n"
+                    + "/help                   show this", false);
+            return;
+        }
+        if (lower.startsWith("/repo ")) {
+            String args = cmd.trim().substring(6).trim();
+            boolean pub = args.toLowerCase().endsWith(" public");
+            if (pub) args = args.substring(0, args.length() - 7).trim();
+            if (args.isEmpty()) {
+                addBubble("Assistant", "Usage: /repo <name> [public]", false);
+                return;
+            }
+            createRepo(args, pub);
+            return;
+        }
+        if (lower.equals("/repos")) {
+            listRepos();
+            return;
+        }
+        if (lower.startsWith("/runs ")) {
+            listRuns(cmd.trim().substring(6).trim());
+            return;
+        }
+        addBubble("Assistant", "Unknown command. Try /help", false);
+    }
+
+    private void newRepoPrompt() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(16);
+        box.setPadding(p, dp(8), p, 0);
+
+        EditText name = new EditText(this);
+        name.setHint("repository-name");
+        name.setSingleLine(true);
+        box.addView(name);
+
+        android.widget.CheckBox priv = new android.widget.CheckBox(this);
+        priv.setText("Private");
+        priv.setChecked(true);
+        box.addView(priv);
+
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("New repository")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", null)
+                .create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String n = name.getText().toString().trim();
+                    if (n.isEmpty()) {
+                        toast("Name required");
+                        return;
+                    }
+                    d.dismiss();
+                    createRepo(n, !priv.isChecked());
+                }));
+        d.show();
+    }
+
+    private void createRepo(final String name, final boolean pub) {
+        respond("Creating " + name + "…");
+        exec.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("name", name);
+                body.put("private", !pub);
+                body.put("auto_init", true);
+                GitHub.Resp r = GitHub.request("POST", "/user/repos", token, body.toString());
+                if (r.ok()) {
+                    respond("Created ✅ " + GitHub.str(new JSONObject(r.body), "html_url"));
+                } else {
+                    respond("Could not create: " + errorText(r));
+                }
+            } catch (Exception e) {
+                respond("Error: " + e.getMessage());
+            }
+        });
+    }
+
+    private void listRepos() {
+        respond("Loading repositories…");
+        exec.execute(() -> {
+            try {
+                GitHub.Resp r = GitHub.get("/user/repos?per_page=10&sort=updated", token);
+                if (!r.ok()) {
+                    respond(errorText(r));
+                    return;
+                }
+                JSONArray arr = new JSONArray(r.body);
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    sb.append(o.optBoolean("private") ? "🔒 " : "🌐 ")
+                            .append(GitHub.str(o, "full_name")).append("\n");
+                }
+                respond(sb.toString().trim());
+            } catch (Exception e) {
+                respond("Error: " + e.getMessage());
+            }
+        });
+    }
+
+    private void listRuns(final String repo) {
+        respond("Loading runs for " + repo + "…");
+        exec.execute(() -> {
+            try {
+                GitHub.Resp r = GitHub.get("/repos/" + repo + "/actions/runs?per_page=5", token);
+                if (!r.ok()) {
+                    respond(errorText(r));
+                    return;
+                }
+                JSONArray arr = new JSONObject(r.body).optJSONArray("workflow_runs");
+                if (arr == null || arr.length() == 0) {
+                    respond("No workflow runs.");
+                    return;
+                }
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    String status = GitHub.str(o, "conclusion");
+                    if (status.isEmpty()) status = GitHub.str(o, "status");
+                    sb.append("• ").append(GitHub.str(o, "display_title"))
+                            .append(" — ").append(status).append("\n");
+                }
+                respond(sb.toString().trim());
+            } catch (Exception e) {
+                respond("Error: " + e.getMessage());
+            }
+        });
+    }
+
+    private void respond(final String text) {
+        runOnUiThread(() -> addBubble("Assistant", text, false));
     }
 
     private String errorText(GitHub.Resp r) {
