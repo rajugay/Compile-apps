@@ -148,6 +148,8 @@ public class RuntimeService extends Service {
         env.put("PROOT_LOADER", new File(nd, "libproot_loader.so").getAbsolutePath());
         env.put("PROOT_TMP_DIR", tmp.getAbsolutePath());
         env.put("OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER", "true");
+        env.put("OPENTUI_LIB_PATH", new File(nd, "libopentui.so").getAbsolutePath());
+        env.put("OPENCODE_DISABLE_TUI_AUDIO", "1");
         LocalRuntime.providerEnv(env, prefs.getString("oc_provider", ""),
                 Secret.get(this, prefs, "oc_key"));
         if (password != null && !password.isEmpty()) {
