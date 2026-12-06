@@ -69,18 +69,9 @@ jobs:
           echo "Detected projects:"
           echo "$PROJECTS"
 
-          JSON=$(python3 - <<'PY'
-          import os, json, sys
-          projects=[l for l in os.popen("cat").read().strip().splitlines() if l.strip()]
-          print(json.dumps(projects))
-          PY
-          <<< "$PROJECTS")
+          JSON=$(printf '%s\n' "$PROJECTS" | jq -R -s -c 'split("\n") | map(select(length > 0))')
           echo "projects=$JSON" >> "$GITHUB_OUTPUT"
-          COUNT=$(python3 - <<PY
-          import json
-          print(len(json.loads('''$JSON''')))
-          PY
-          )
+          COUNT=$(printf '%s' "$JSON" | jq 'length')
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
           echo "Projects JSON: $JSON (count=$COUNT)"
 

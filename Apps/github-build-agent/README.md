@@ -50,3 +50,5 @@ This project is built by the same universal workflow:
 
 - AGP 8.5.2, Gradle 8.7, compileSdk 34, minSdk 24, JDK 17.
 - No third-party libraries: only Android framework + `org.json`.
+
+CI produces the artifact `apk-Apps-github-build-agent-debug` (debug-signed, installable).
