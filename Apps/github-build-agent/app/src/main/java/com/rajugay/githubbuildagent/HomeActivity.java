@@ -278,7 +278,7 @@ public class HomeActivity extends Activity {
 
         String ocUrl = prefs.getString("oc_url", "").trim();
         String ocState = prefs.getString("oc_state", "unconfigured");
-        boolean aiReady = !token.isEmpty() || !ocUrl.isEmpty();
+        boolean aiReady = !token.isEmpty() || "online".equals(ocState);
         String aiDetail;
         if (!ocUrl.isEmpty()) {
             if ("online".equals(ocState)) aiDetail = "OpenCode server · ONLINE";
