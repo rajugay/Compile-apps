@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
 
     private EditText patEdit;
     private EditText clientIdEdit;
+    private LinearLayout loginBox;
     private Button loginTokenBtn;
     private Button loginDeviceBtn;
     private Button pickZipBtn;
@@ -138,24 +139,28 @@ public class MainActivity extends Activity {
         hint.setPadding(0, dp(2), 0, dp(10));
         root.addView(hint);
 
+        loginBox = new LinearLayout(this);
+        loginBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(loginBox);
+
         TextView step1 = new TextView(this);
         step1.setText("STEP 1 — Login");
         step1.setTextSize(13);
         step1.setTextColor(0xff111827);
         step1.setPadding(0, 0, 0, dp(4));
-        root.addView(step1);
+        loginBox.addView(step1);
 
         patEdit = new EditText(this);
         patEdit.setHint("GitHub token (starts with ghp_ / github_pat_)");
         patEdit.setSingleLine(true);
         patEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        root.addView(patEdit);
+        loginBox.addView(patEdit);
 
         Button tokenPageBtn = new Button(this);
         tokenPageBtn.setText("Create a token (opens GitHub) ↗");
         tokenPageBtn.setOnClickListener(v -> openUrl(
                 "https://github.com/settings/tokens/new?scopes=repo,workflow&description=Compile%20Apps%20Build%20Agent"));
-        root.addView(full(tokenPageBtn));
+        loginBox.addView(full(tokenPageBtn));
 
         loginTokenBtn = new Button(this);
         loginTokenBtn.setText("Login with token");
@@ -167,20 +172,20 @@ public class MainActivity extends Activity {
             }
             runAsync(() -> validateTokenAndSetup(t));
         });
-        root.addView(full(loginTokenBtn));
+        loginBox.addView(full(loginTokenBtn));
 
         TextView or = new TextView(this);
         or.setText("— or device login (needs a one-time OAuth Client ID) —");
         or.setTextSize(11);
         or.setTextColor(0xff6b7280);
         or.setPadding(0, dp(8), 0, dp(2));
-        root.addView(or);
+        loginBox.addView(or);
 
         clientIdEdit = new EditText(this);
         clientIdEdit.setHint("OAuth Client ID (optional)");
         clientIdEdit.setSingleLine(true);
         clientIdEdit.setText(prefs.getString("client_id", ""));
-        root.addView(clientIdEdit);
+        loginBox.addView(clientIdEdit);
 
         loginDeviceBtn = new Button(this);
         loginDeviceBtn.setText("Login with GitHub (device code)");
@@ -193,7 +198,7 @@ public class MainActivity extends Activity {
             prefs.edit().putString("client_id", c).apply();
             runAsync(() -> deviceLogin(c));
         });
-        root.addView(full(loginDeviceBtn));
+        loginBox.addView(full(loginDeviceBtn));
 
         TextView step2 = new TextView(this);
         step2.setText("STEP 2 — Select your project source");
@@ -331,7 +336,10 @@ public class MainActivity extends Activity {
         prefs.edit().putString("token", token).putString("login", login).apply();
         log("Logged in as " + login + " ✅");
         setStatus("logged in as " + login);
-        main.post(() -> patEdit.setText(""));
+        main.post(() -> {
+            patEdit.setText("");
+            loginBox.setVisibility(View.GONE);
+        });
         ensureRepo();
     }
 
