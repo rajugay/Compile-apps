@@ -1,12 +1,19 @@
 package com.rajugay.githubbuildagent;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -40,6 +47,13 @@ public class TerminalActivity extends Activity {
     private SharedPreferences prefs;
     private String token;
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
+
+    private static final String TERMUX_APK_URL =
+            "https://github.com/termux/termux-app/releases/download/v0.118.3/"
+                    + "termux-app_v0.118.3+github-debug_arm64-v8a.apk";
+    private static final String OPENCODE_SETUP =
+            "pkg update -y && pkg install -y nodejs-lts && "
+                    + "npm install -g @nemoobc/opencode-termux && opencode --version";
 
     private TextView output;
     private ScrollView scroll;
@@ -86,8 +100,7 @@ public class TerminalActivity extends Activity {
         setContentView(root);
 
         print("Android shell — " + cwd.getAbsolutePath());
-        print("Type `help` for commands.");
-        print("Note: opencode/Node Linux app yahan nahi chalta; chat tab use karo.");
+        print("Type `help` for commands, `termux` for Termux + opencode.");
         print("");
     }
 
@@ -111,6 +124,15 @@ public class TerminalActivity extends Activity {
         TextView title = text("Terminal", 18, TEXT, true);
         bar.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView termux = text("Termux", 13, 0xFFFFFFFF, true);
+        GradientDrawable tg = new GradientDrawable();
+        tg.setColor(0xff1f883d);
+        tg.setCornerRadius(dp(8));
+        termux.setBackground(tg);
+        termux.setPadding(dp(12), dp(7), dp(12), dp(7));
+        termux.setOnClickListener(v -> termuxMenu());
+        bar.addView(termux);
 
         TextView clear = text("Clear", 13, ACCENT, true);
         clear.setPadding(dp(12), dp(6), dp(8), dp(6));
@@ -184,6 +206,7 @@ public class TerminalActivity extends Activity {
             print("  repos                     list your 10 latest repos");
             print("  whoami                    show GitHub login");
             print("  open <url>                open in browser");
+            print("  termux                    Termux + opencode setup menu");
             print("  exit                      close terminal");
             print("Everything else runs via /system/bin/sh.");
             print("");
@@ -206,6 +229,10 @@ public class TerminalActivity extends Activity {
                 print("not a directory: " + next.getAbsolutePath());
             }
             print("");
+            return;
+        }
+        if (lower.equals("termux")) {
+            termuxMenu();
             return;
         }
         if (lower.equals("whoami")) {
@@ -360,6 +387,117 @@ public class TerminalActivity extends Activity {
             print("no browser found");
         }
         print("");
+    }
+
+    /* -------------------------------------------------------- Termux + opencode */
+
+    private boolean isTermuxInstalled() {
+        try {
+            getPackageManager().getPackageInfo("com.termux", 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void termuxMenu() {
+        final boolean installed = isTermuxInstalled();
+        String[] items = installed
+                ? new String[]{"Open Termux", "Copy opencode setup command",
+                        "Run opencode setup in Termux"}
+                : new String[]{"Download & install Termux", "Copy opencode setup command"};
+        new AlertDialog.Builder(this)
+                .setTitle("Termux + opencode")
+                .setItems(items, (d, which) -> {
+                    if (installed) {
+                        if (which == 0) openTermux();
+                        else if (which == 1) copyOpenCode(false);
+                        else copyOpenCode(true);
+                    } else {
+                        if (which == 0) downloadTermux();
+                        else copyOpenCode(false);
+                    }
+                })
+                .show();
+    }
+
+    private void openTermux() {
+        Intent i = getPackageManager().getLaunchIntentForPackage("com.termux");
+        if (i == null) {
+            i = new Intent();
+            i.setClassName("com.termux", "com.termux.app.TermuxActivity");
+        }
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            toast("Termux kholo manually");
+        }
+    }
+
+    private void downloadTermux() {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(TERMUX_APK_URL));
+            req.setTitle("Termux installer");
+            req.setDescription("Downloading Termux APK…");
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                    "Termux-0.118.3.apk");
+            dm.enqueue(req);
+            toast("Download shuru — notification se APK install karo");
+            print("Termux download shuru. Notification se install karo, phir `termux`.");
+            print("");
+        } catch (Exception e) {
+            toast("Download failed: " + e.getMessage());
+        }
+    }
+
+    private void copyOpenCode(boolean runNow) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText("opencode setup", OPENCODE_SETUP));
+        if (runNow) {
+            try {
+                Intent i = new Intent("com.termux.RUN_COMMAND");
+                i.setClassName("com.termux", "com.termux.app.RunCommandService");
+                i.putExtra("com.termux.RUN_COMMAND_PATH",
+                        "/data/data/com.termux/files/usr/bin/bash");
+                i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
+                        new String[]{"-c", OPENCODE_SETUP});
+                i.putExtra("com.termux.RUN_COMMAND_WORKDIR",
+                        "/data/data/com.termux/files/home");
+                i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+                startService(i);
+                toast("Setup Termux me chalu ho gaya");
+                return;
+            } catch (Exception ignored) {
+                // fall through to manual instructions
+            }
+        }
+        showSetupHelp();
+    }
+
+    private void showSetupHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle("opencode setup")
+                .setMessage("Command clipboard me copy hai.\n\n"
+                        + "1) Termux kholo\n"
+                        + "2) Long-press → Paste\n"
+                        + "3) Enter\n\n"
+                        + "Setup ke baad `opencode` chalao.\n\n"
+                        + "Agar Termux settings me external apps allowed hain to app khud bhi "
+                        + "setup chala sakta hai (Run opencode setup in Termux).")
+                .setPositiveButton("Open Termux", (d, w) -> {
+                    if (isTermuxInstalled()) openTermux();
+                    else downloadTermux();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
     private void print(String s) {
