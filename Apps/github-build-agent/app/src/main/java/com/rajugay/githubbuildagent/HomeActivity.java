@@ -46,13 +46,24 @@ public class HomeActivity extends Activity {
         prefs = getSharedPreferences("agent", MODE_PRIVATE);
         Ui.theme(this);
         ui = Ui.of(this);
-        setContentView(buildShell());
+        try {
+            setContentView(buildShell());
+        } catch (Throwable t) {
+            TextView tv = new TextView(this);
+            tv.setText("Anti Gem could not start its UI.\n\n" + t);
+            tv.setTextSize(13);
+            tv.setPadding(40, 80, 40, 40);
+            setContentView(tv);
+            return;
+        }
+        renderIfChanged();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (!Ui.isDark(this) != ui.dark) {
+        // Only recreate when the saved theme really differs from this instance.
+        if (Ui.isDark(this) != ui.dark) {
             recreate();
             return;
         }
@@ -63,8 +74,29 @@ public class HomeActivity extends Activity {
         String sig = prefs.getString("token", "") + "|" + prefs.getString("login", "")
                 + "|" + prefs.getString("builds", "") + "|" + prefs.getString("oc_url", "");
         if (sig.equals(lastSignature)) return;
-        lastSignature = sig;
-        render();
+        try {
+            render();
+            lastSignature = sig;
+        } catch (Throwable t) {
+            showError(t);
+        }
+    }
+
+    /** Never leave an empty screen: show what failed instead of a black window. */
+    private void showError(Throwable t) {
+        try {
+            content.removeAllViews();
+            LinearLayout card = ui.card();
+            card.addView(ui.text("Dashboard failed to load", 15, ui.red, true));
+            TextView msg = ui.text(String.valueOf(t), 11, ui.muted, false);
+            msg.setTextIsSelectable(true);
+            msg.setPadding(0, ui.dp(6), 0, 0);
+            card.addView(msg);
+            card.addView(ui.button("Retry", true, this::renderIfChanged));
+            content.addView(card, blockLp());
+        } catch (Throwable ignored) {
+            Toast.makeText(this, "UI error: " + t, Toast.LENGTH_LONG).show();
+        }
     }
 
     private View buildShell() {
