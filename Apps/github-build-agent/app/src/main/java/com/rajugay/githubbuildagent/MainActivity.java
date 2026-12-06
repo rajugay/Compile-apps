@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
             log("Found saved login" + (login.isEmpty() ? "" : " (" + login + ")") + ".");
             // A saved login goes straight to the GitHub screen; Builder is one tap away.
             if (!getIntent().getBooleanExtra("no_auto_github", false)) {
-                main.post(() -> startActivity(new Intent(this, GitHubActivity.class)));
+                main.post(() -> startActivity(new Intent(this, ChatActivity.class)));
             }
             runAsync(this::resumeSetup);
         } else {
@@ -426,8 +426,8 @@ public class MainActivity extends Activity {
             loginBox.setVisibility(View.GONE);
         });
         if (prevToken.isEmpty()) {
-            // First sign-in: land in the GitHub browser, build tools stay one tap away.
-            main.post(() -> startActivity(new Intent(this, GitHubActivity.class)));
+            // First sign-in: land in the chat, everything else is one tap away.
+            main.post(() -> startActivity(new Intent(this, ChatActivity.class)));
         }
         ensureRepo();
     }
