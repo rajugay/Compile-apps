@@ -56,3 +56,34 @@ repositories with search, code/file browser, Actions runs with re-run/cancel, is
 pull requests with merge, and commits. The **Builder** tab keeps the one-click APK flow.
 
 CI produces the artifact `apk-Apps-github-build-agent-debug` (debug-signed, installable).
+
+## Anti Gem shell (v2.1)
+
+The app is now one unified shell with bottom navigation on every screen:
+**Home · AI · Terminal · Projects · GitHub**.
+
+- **Home** – device/arch/storage summary, setup health (GitHub, AI provider, Termux),
+  quick actions and the last APKs with a one-tap **Install** button.
+- **AI** – chat sessions (☰), model picker, streaming replies, provider settings,
+  and **openCode server mode**: point the app at `opencode serve` on your PC
+  (`OPENCODE_SERVER_PASSWORD=… opencode serve --hostname 0.0.0.0 --port 4096`)
+  and the chat talks to the real OpenCode HTTP API (`POST /session`,
+  `POST /session/:id/message`, HTTP basic auth).
+- **Terminal** – real `/system/bin/sh` commands with ANSI colours, command history
+  (↑/↓, persisted), working directory, and the Termux bridge for the opencode CLI.
+- **Projects** – the ZIP/folder → GitHub Actions → APK pipeline, build log and
+  recent-build history.
+- **GitHub** – profile, repos, code, Actions (re-run/cancel), issues, PRs, commits.
+- Light theme by default, dark theme in **⚙ → Switch theme**.
+
+### Honest limits
+
+- `opencode` itself is a Node.js/Linux CLI; it cannot execute inside the APK sandbox.
+  The supported on-device route is **Termux** (the app can download it and copy or run
+  the `@nemoobc/opencode-termux` setup command), or run `opencode serve` on a PC and
+  use the AI tab's OpenCode server mode.
+- The terminal runs each command through `sh` and shows real output; it is not a PTY,
+  so full-screen interactive programs (`vim`, `top`) are not supported.
+- APKs are built on GitHub Actions, not locally on the phone.
+- Termux setup and the Android APK installer always need the user's confirmation;
+  Android does not allow an app to install or command another app silently.
