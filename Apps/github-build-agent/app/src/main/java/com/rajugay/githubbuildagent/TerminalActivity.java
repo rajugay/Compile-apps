@@ -21,6 +21,7 @@ import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -110,6 +111,11 @@ public class TerminalActivity extends Activity {
         root.addView(navBar);
 
         setContentView(root);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+        input.clearFocus();
         ui.hideNavWithKeyboard(root, navBar,
                 () -> scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)));
 

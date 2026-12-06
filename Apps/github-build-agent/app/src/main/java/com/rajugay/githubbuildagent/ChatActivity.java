@@ -11,7 +11,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -104,6 +104,11 @@ public class ChatActivity extends Activity {
         root.addView(navBar);
 
         setContentView(root);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+        input.clearFocus();
         ui.hideNavWithKeyboard(root, navBar, () -> scrollToBottom(true));
 
         loadSessions();

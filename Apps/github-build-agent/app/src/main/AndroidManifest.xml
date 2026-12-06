@@ -44,13 +44,13 @@
             android:name=".ChatActivity"
             android:exported="false"
             android:label="AI"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <activity
             android:name=".TerminalActivity"
             android:exported="false"
             android:label="Terminal"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <provider
             android:name=".ApkProvider"

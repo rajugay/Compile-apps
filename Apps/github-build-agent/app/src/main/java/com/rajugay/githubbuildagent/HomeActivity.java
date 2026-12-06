@@ -46,7 +46,6 @@ public class HomeActivity extends Activity {
         Ui.theme(this);
         ui = Ui.of(this);
         setContentView(buildShell());
-        render();
     }
 
     @Override

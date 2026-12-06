@@ -198,18 +198,21 @@ public final class Ui {
      * Hides the bottom bar while the soft keyboard is open so the content does
      * not jump twice (IME resize + nav bar). Restores it when the IME closes.
      */
-    public void hideNavWithKeyboard(final View root, final View nav, final Runnable onImeClosed) {
+    public void hideNavWithKeyboard(final View root, final View nav, final Runnable onImeChange) {
         final boolean[] wasOpen = {false};
+        final int[] maxBottom = {0};
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
             Rect frame = new Rect();
             root.getWindowVisibleDisplayFrame(frame);
-            int screenHeight = root.getRootView().getHeight();
-            int hidden = screenHeight - frame.bottom;
-            boolean open = hidden > dp(120);
+            int bottom = frame.bottom;
+            if (bottom > maxBottom[0]) maxBottom[0] = bottom;
+            // Compare against the largest visible bottom seen: this ignores the
+            // system navigation bar and only reacts to a real IME overlay.
+            boolean open = (maxBottom[0] - bottom) > dp(150);
             if (open == wasOpen[0]) return;
             wasOpen[0] = open;
             nav.setVisibility(open ? View.GONE : View.VISIBLE);
-            if (onImeClosed != null) onImeClosed.run();
+            if (onImeChange != null) onImeChange.run();
         });
     }
 
