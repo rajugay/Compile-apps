@@ -64,6 +64,8 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A fresh repo may only have Apps/. git add fails on a missing pathspec.
+          mkdir -p Apps Games Websites Other
           git add Apps Games Websites Other
           git commit -m "Import source ZIP(s) from Incoming [skip ci]"
           git push
