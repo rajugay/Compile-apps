@@ -19,6 +19,18 @@ One workspace for Android games/apps with automatic project detection and indepe
 
 The old `Apps/video-editor` copy was removed from this workspace. Your original project at `/storage/emulated/0/Music/video editor` was not touched.
 
+## PHONE APP (optional, easiest)
+
+`Apps/github-build-agent/` is an installable app that does everything from the phone:
+
+1. Log in with your GitHub account (token, or device login).
+2. The app creates a **private** repo `<you>/compile-apps-builds` and seeds the build workflow.
+3. Select a ZIP **or folder**, tap once: upload → build → **APK auto-saved to `Downloads`**.
+
+Install the built APK: `Builds/GitHubBuildAgent-1.0-debug.apk` (also copied to `Download/GitHubBuildAgent-1.0-debug.apk`).
+
+The private repo `rajugay/compile-apps-builds` already exists and is seeded, so the first login is instant.
+
 ## Structure
 
 ```
