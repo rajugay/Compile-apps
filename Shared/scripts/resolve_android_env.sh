@@ -37,14 +37,12 @@ bt_map={'36':'36.0.0','35':'35.0.0','34':'34.0.0','33':'33.0.1','32':'32.0.0','3
 if not build_tools and str(compile_sdk) in bt_map: build_tools=bt_map[str(compile_sdk)]
 if not build_tools and compile_sdk: build_tools=f"{compile_sdk}.0.0"
 
-# NDK: only force-install when old AGP needs old toolchain or project specifies
+# NDK: install only when the project explicitly declares one.
+# Installing an NDK for a pure-Java project breaks AGP 2.x, which then tries
+# to run StripDebugSymbol with a toolchain layout it does not understand.
 ndk_install=''
 ndk_path_env=''
-# AGP < 4.0 struggles with NDK r21+ toolchain layout in strip tasks on modern runners
-if agp_t>(0,0,0) and agp_t < (4,0,0):
-    ndk_install = ndk or '20.1.5948944'
-    ndk_path_env = ndk_install
-elif ndk:
+if ndk:
     ndk_install = ndk
     ndk_path_env = ndk
 
