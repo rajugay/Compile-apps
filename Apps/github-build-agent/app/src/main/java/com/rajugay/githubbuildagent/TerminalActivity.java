@@ -23,7 +23,6 @@ import org.json.JSONArray;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
@@ -252,10 +251,11 @@ public class TerminalActivity extends Activity {
 
         File home = new File(getFilesDir(), "home");
         File tmp = new File(getCacheDir(), "opencode-tmp");
-        File etc = new File(home, ".antigem");
-        if (!etc.isDirectory()) etc.mkdirs();
+        if (!home.isDirectory()) home.mkdirs();
         tmp.mkdirs();
-        writeTermRc(new File(etc, "termrc"));
+        // Like antigem/antigem's LocalTerminalManager: ensure the terminal
+        // OpenCode launcher on every new terminal session (idempotent).
+        LocalRuntime.ensureTerminalSetup(this);
 
         String script = "set +m\n"
                 + "PS1=''\n"
@@ -318,38 +318,6 @@ public class TerminalActivity extends Activity {
             if (p.isAlive()) p.destroyForcibly();
         }
         shellIn = null;
-    }
-
-    private void writeTermRc(File f) {
-        String nativeDir = LocalRuntime.nativeDir(this).getAbsolutePath();
-        String rc = "AG_NATIVE='" + nativeDir + "'\n"
-                + "oc() { PROOT_LOADER=\"$AG_NATIVE/libproot_loader.so\" "
-                + "PROOT_TMP_DIR=\"$TMPDIR\" LD_LIBRARY_PATH=\"$AG_NATIVE\" "
-                + "LD_PRELOAD=\"$AG_NATIVE/libtalloc.so:$AG_NATIVE/libtagfix.so\" "
-                + "\"$AG_NATIVE/libproot.so\" -b \"$TMPDIR:/tmp\" "
-                + "\"$AG_NATIVE/libopencode_bin.so\" \"$@\"; }\n"
-                + "opencode() { oc \"$@\"; }\n"
-                + "alias ll='ls -la'\n"
-                + "alias la='ls -a'\n"
-                + "aghelp() {\n"
-                + "  cat <<'AGEOF'\n"
-                + "Anti Gem terminal\n"
-                + "  Real Android Linux shell: mksh + toybox (ls, cat, cp, mv, rm,\n"
-                + "  mkdir, grep, sed, awk, find, sort, tar, gzip, wget, ...).\n"
-                + "  Files: $HOME (private to Anti Gem). Temp: $TMPDIR.\n"
-                + "\n"
-                + "  opencode / oc   bundled OpenCode CLI, e.g.\n"
-                + "                    opencode --help\n"
-                + "                    opencode models\n"
-                + "                    opencode serve --port 5000\n"
-                + "\n"
-                + "  Not available: apt/pkg, root, full-screen TUI apps (no PTY),\n"
-                + "  interactive editors. Long output stays in the scrollback.\n"
-                + "AGEOF\n"
-                + "}\n";
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(rc.getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {}
     }
 
     private void readLoop() {

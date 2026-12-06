@@ -63,6 +63,8 @@ public class RuntimeService extends Service {
                 ? LocalRuntime.port(this)
                 : intent.getIntExtra(LocalRuntime.EXTRA_PORT, LocalRuntime.port(this));
         activePort = port;
+        // A START intent means the user (or app-start auto-setup) wants it on.
+        LocalRuntime.prefs(this).edit().putBoolean("oc_enabled", true).apply();
         goForeground("Starting", "127.0.0.1:" + port);
         start(port);
         return START_NOT_STICKY;
@@ -92,6 +94,9 @@ public class RuntimeService extends Service {
     private void runStart(int port) {
         SharedPreferences prefs = LocalRuntime.prefs(this);
         String password = Secret.get(this, prefs, "oc_pass");
+        // antigem/antigem ensures the terminal OpenCode launcher on every
+        // server start; same here (idempotent, rewrites only on change).
+        LocalRuntime.ensureTerminalSetup(this);
 
         stopProcess();
         File home = new File(getFilesDir(), "home");
@@ -271,6 +276,8 @@ public class RuntimeService extends Service {
     /* ---------------------------------------------------------------- stop */
 
     private synchronized void stopEverything(String state, String detail) {
+        // Remember the user stopped it, so app-start auto-setup stays off.
+        LocalRuntime.prefs(this).edit().putBoolean("oc_enabled", false).apply();
         stopping = true;
         working = false;
         stopProcess();

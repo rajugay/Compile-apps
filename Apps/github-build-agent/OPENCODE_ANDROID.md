@@ -1,4 +1,14 @@
-# OpenCode on Android (Anti Gem 3.0)
+# OpenCode on Android (Anti Gem 3.1)
+
+3.1 adds start-of-app auto-setup following antigem/antigem's terminal
+pattern `ensureOpenCodeWrapper`: `LocalRuntime.ensureTerminalSetup` writes
+the `~/bin/opencode` launcher + shell rc at app launch, on every server
+start and on every new terminal session (idempotent), and Home auto-starts
+the bundled server unless the user stopped it (`oc_enabled=false`).
+Difference from antigem/antigem: that app targets SDK 28 and execs from
+its files prefix; this app targets 34, so binaries stay in
+nativeLibraryDir and the terminal shell functions cover the W^X exec
+restriction on the launcher script.
 
 Anti Gem 3.0 bundles the runtime **inside the APK** (default): proot + the
 aarch64 OpenCode 1.17.9 binary ship in `jniLibs/arm64-v8a` under `lib*.so`

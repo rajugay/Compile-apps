@@ -58,6 +58,29 @@ public class HomeActivity extends Activity {
             return;
         }
         renderIfChanged();
+        autoSetupAndStart();
+    }
+
+    /**
+     * Start-of-app auto-setup, like antigem/antigem's terminal: ensure the
+     * terminal OpenCode launcher exists and start the bundled server right
+     * away (unless the user explicitly stopped it). Background thread so
+     * first launch never blocks on file writes or service start.
+     */
+    private void autoSetupAndStart() {
+        if (!localMode()) return;
+        final int port = LocalRuntime.port(this);
+        new Thread(() -> {
+            LocalRuntime.ensureTerminalSetup(HomeActivity.this);
+            runOnUiThread(() -> lastSignature = "");
+            if (!prefs.getBoolean("oc_enabled", true)) return;
+            if (!LocalRuntime.available(HomeActivity.this)) return;
+            String st = LocalRuntime.state(HomeActivity.this);
+            if ("running".equals(st) || "starting".equals(st)) return;
+            try {
+                LocalRuntime.start(HomeActivity.this, port);
+            } catch (Exception ignored) {}
+        }, "antigem-auto-setup").start();
     }
 
     @Override
@@ -121,7 +144,8 @@ public class HomeActivity extends Activity {
                 + "|" + prefs.getString("oc_port", "") + "|" + prefs.getBoolean("termux_ready", false)
                 + "|" + prefs.getString("termux_server_state", "")
                 + "|" + prefs.getBoolean("termux_ext_ok", false)
-                + "|" + prefs.getString("oc_mode", "") + "|" + LocalRuntime.state(this);
+                + "|" + prefs.getString("oc_mode", "") + "|" + LocalRuntime.state(this)
+                + "|" + prefs.getLong(LocalRuntime.SETUP_AT_KEY, 0);
         if (sig.equals(lastSignature)) return;
         try {
             render();
@@ -393,6 +417,8 @@ public class HomeActivity extends Activity {
                     ? "Bundled in this APK · 127.0.0.1:"
                     + prefs.getString("oc_port", "4096")
                     + " · " + LocalRuntime.state(this)
+                    + (LocalRuntime.terminalReady(this)
+                    ? " · terminal OpenCode ready" : " · terminal setup pending")
                     : "Bundled runtime files missing from this APK";
             card.addView(checkRow("OpenCode runtime", runtimeReady, runtimeDetail,
                     () -> startActivity(new Intent(this, ChatActivity.class))));

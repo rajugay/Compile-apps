@@ -7,6 +7,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
@@ -25,6 +27,12 @@ public final class LocalRuntime {
     public static final String DETAIL_KEY = "local_detail";
     public static final String PID_KEY = "local_pid";
     public static final String DEFAULT_PORT = "4096";
+    /** Bump when the launcher/termrc contents change; setup rewrites on mismatch. */
+    public static final int SETUP_VERSION = 2;
+    public static final String SETUP_VERSION_KEY = "local_setup_version";
+    public static final String SETUP_AT_KEY = "local_setup_at";
+    private static final String LAUNCHER_MARKER =
+            "# OpenCode launcher written by AntiGem (edits are overwritten)";
 
     public interface Listener {
         void onRuntimeChanged(String state, String detail);
@@ -111,6 +119,138 @@ public final class LocalRuntime {
             Listener l = listener;
             if (l != null) l.onRuntimeChanged(state, detail);
         });
+    }
+
+    /* ------------------------------------------------- terminal auto-setup */
+
+    public static File homeDir(Context c) {
+        return new File(c.getFilesDir(), "home");
+    }
+
+    public static File terminalLauncher(Context c) {
+        return new File(new File(homeDir(c), "bin"), "opencode");
+    }
+
+    /** True once the terminal `opencode` launcher script exists on disk. */
+    public static boolean terminalReady(Context c) {
+        return terminalLauncher(c).isFile()
+                && prefs(c).getInt(SETUP_VERSION_KEY, 0) >= SETUP_VERSION;
+    }
+
+    /**
+     * Sets up the terminal OpenCode at app start — the same pattern as
+     * antigem/antigem's {@code ensureOpenCodeWrapper} (there
+     * {@code $PREFIX/bin/opencode}, here {@code ~/bin/opencode}): writes the
+     * launcher script and the shell rc, idempotently. Called on app launch,
+     * on every server start and on every new terminal session, so
+     * {@code opencode} works in the terminal with zero manual setup.
+     *
+     * One platform difference: antigem targets SDK 28 and execs from its
+     * files prefix; this app targets 34, where Android blocks exec from
+     * app-private storage, so the binaries stay in nativeLibraryDir and the
+     * terminal also defines {@code opencode()}/{@code oc()} shell functions
+     * (in the rc below) which call the same proot line. Both point at the
+     * identical bundled binary.
+     */
+    public static synchronized boolean ensureTerminalSetup(Context c) {
+        if (!available(c)) return false;
+        try {
+            File home = homeDir(c);
+            File bin = new File(home, "bin");
+            File etc = new File(home, ".antigem");
+            if (!bin.isDirectory()) bin.mkdirs();
+            if (!etc.isDirectory()) etc.mkdirs();
+
+            String nd = nativeDir(c).getAbsolutePath();
+            writeIfChanged(terminalLauncher(c), launcherScript(nd));
+            terminalLauncher(c).setExecutable(true, false);
+            terminalLauncher(c).setReadable(true, false);
+            writeIfChanged(new File(etc, "termrc"), termRc(nd));
+
+            prefs(c).edit()
+                    .putInt(SETUP_VERSION_KEY, SETUP_VERSION)
+                    .putLong(SETUP_AT_KEY, System.currentTimeMillis())
+                    .apply();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean writeIfChanged(File f, String content) {
+        try {
+            if (f.isFile() && f.length() == content.length()) {
+                byte[] existing = new byte[content.length()];
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                    int off = 0;
+                    while (off < existing.length) {
+                        int n = in.read(existing, off, existing.length - off);
+                        if (n <= 0) break;
+                        off += n;
+                    }
+                    if (off == existing.length
+                            && content.equals(new String(existing, StandardCharsets.UTF_8))) {
+                        return false;
+                    }
+                }
+            }
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static String launcherScript(String nd) {
+        return "#!/system/bin/sh\n"
+                + LAUNCHER_MARKER + " (removed when the runtime is uninstalled).\n"
+                + "# Starts the bundled OpenCode binary through proot (binds a real\n"
+                + "# /tmp, supplies proot's loader/tmp and the talloc/tagfix preloads).\n"
+                + "AG_NATIVE='" + nd + "'\n"
+                + "TARGET=\"$AG_NATIVE/libopencode_bin.so\"\n"
+                + "if [ ! -f \"$TARGET\" ]; then\n"
+                + "  echo \"OpenCode is not installed. Reinstall Anti Gem.\" >&2\n"
+                + "  exit 127\n"
+                + "fi\n"
+                + "[ -n \"$TMPDIR\" ] || TMPDIR=\"$HOME/tmp\"\n"
+                + "mkdir -p \"$TMPDIR\"\n"
+                + "export PROOT_LOADER=\"$AG_NATIVE/libproot_loader.so\"\n"
+                + "export PROOT_TMP_DIR=\"$TMPDIR\"\n"
+                + "export LD_LIBRARY_PATH=\"$AG_NATIVE\"\n"
+                + "export LD_PRELOAD=\"$AG_NATIVE/libtalloc.so:$AG_NATIVE/libtagfix.so\"\n"
+                + "exec \"$AG_NATIVE/libproot.so\" -b \"$TMPDIR:/tmp\" \"$TARGET\" \"$@\"\n";
+    }
+
+    private static String termRc(String nd) {
+        return "AG_NATIVE='" + nd + "'\n"
+                + "export PATH=\"$HOME/bin:$PATH\"\n"
+                + "oc() { PROOT_LOADER=\"$AG_NATIVE/libproot_loader.so\" "
+                + "PROOT_TMP_DIR=\"$TMPDIR\" LD_LIBRARY_PATH=\"$AG_NATIVE\" "
+                + "LD_PRELOAD=\"$AG_NATIVE/libtalloc.so:$AG_NATIVE/libtagfix.so\" "
+                + "\"$AG_NATIVE/libproot.so\" -b \"$TMPDIR:/tmp\" "
+                + "\"$AG_NATIVE/libopencode_bin.so\" \"$@\"; }\n"
+                + "opencode() { oc \"$@\"; }\n"
+                + "alias ll='ls -la'\n"
+                + "alias la='ls -a'\n"
+                + "aghelp() {\n"
+                + "  cat <<'AGEOF'\n"
+                + "Anti Gem terminal\n"
+                + "  Real Android Linux shell: mksh + toybox (ls, cat, cp, mv, rm,\n"
+                + "  mkdir, grep, sed, awk, find, sort, tar, gzip, wget, ...).\n"
+                + "  Files: $HOME (private to Anti Gem). Temp: $TMPDIR.\n"
+                + "\n"
+                + "  opencode / oc   bundled OpenCode CLI (auto-set-up at app\n"
+                + "                    start, launcher at ~/bin/opencode), e.g.\n"
+                + "                    opencode --help\n"
+                + "                    opencode models\n"
+                + "                    opencode serve --port 5000\n"
+                + "\n"
+                + "  Not available: apt/pkg, root, full-screen TUI apps (no PTY),\n"
+                + "  interactive editors. Long output stays in the scrollback.\n"
+                + "AGEOF\n"
+                + "}\n";
     }
 
     /** Adds the provider API key using the environment name OpenCode expects. */
