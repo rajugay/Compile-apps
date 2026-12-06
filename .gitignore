@@ -17,6 +17,10 @@ Thumbs.db
 **/keystore.properties
 **/signing.properties
 
+# The agent app ships a public DEBUG signing key on purpose so updates install
+# over the previous build (never use it for a real release).
+!Apps/github-build-agent/debug.keystore
+
 # Node / Flutter / RN
 **/node_modules/
 **/.dart_tool/

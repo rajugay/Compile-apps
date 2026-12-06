@@ -270,8 +270,14 @@ jobs:
             exit 1
           fi
 
-          echo "Running: ./gradlew $TASK --stacktrace"
-          ./gradlew "$TASK" --stacktrace
+          GRADLE_EXTRA=()
+          if grep -Rqs "jcenter()" "$ANDROID_ROOT" 2>/dev/null; then
+            echo "jcenter() found -> injecting repository mirrors (jcenter is dead)"
+            GRADLE_EXTRA=(--init-script "$GITHUB_WORKSPACE/Shared/scripts/ci-init.gradle")
+          fi
+
+          echo "Running: ./gradlew $TASK ${GRADLE_EXTRA[*]} --stacktrace"
+          ./gradlew "$TASK" "${GRADLE_EXTRA[@]}" --stacktrace
 
           # Find APKs
           echo "=== APK outputs ==="

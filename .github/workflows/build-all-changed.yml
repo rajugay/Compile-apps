@@ -168,7 +168,12 @@ jobs:
             echo "sdk.dir=$SDK_DIR"
             if [ -n "$NDK_PATH_ENV" ]; then echo "ndk.dir=$SDK_DIR/ndk/$NDK_PATH_ENV"; fi
           } > local.properties
-          ./gradlew ":${MODULE}:assembleDebug" --stacktrace
+          GRADLE_EXTRA=()
+          if grep -Rqs "jcenter()" "$ANDROID_ROOT" 2>/dev/null; then
+            echo "jcenter() found -> injecting repository mirrors (jcenter is dead)"
+            GRADLE_EXTRA=(--init-script "$GITHUB_WORKSPACE/Shared/scripts/ci-init.gradle")
+          fi
+          ./gradlew ":${MODULE}:assembleDebug" "${GRADLE_EXTRA[@]}" --stacktrace
 
       - name: Collect APKs
         id: collect

@@ -1,0 +1,25 @@
+// Injected by CI with --init-script when a project still declares jcenter().
+// jcenter is shut down, so these mirrors serve the same artifacts without
+// touching the project source. Works with old Gradle (2.x) too.
+allprojects {
+    buildscript {
+        repositories {
+            maven { url 'https://maven.aliyun.com/repository/jcenter' }
+            maven { url 'https://maven.aliyun.com/repository/google' }
+            maven { url 'https://maven.aliyun.com/repository/public' }
+            maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+            maven { url 'https://maven.google.com' }
+            maven { url 'https://repo1.maven.org/maven2' }
+            maven { url 'https://jitpack.io' }
+        }
+    }
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/jcenter' }
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        maven { url 'https://maven.google.com' }
+        maven { url 'https://repo1.maven.org/maven2' }
+        maven { url 'https://jitpack.io' }
+    }
+}

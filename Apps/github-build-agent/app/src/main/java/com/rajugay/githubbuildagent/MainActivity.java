@@ -463,25 +463,30 @@ public class MainActivity extends Activity {
 
     private void seedRepo() throws Exception {
         String[][] files = {
-                {"Shared/scripts/detect_android_project.sh", "Seed detection script"},
-                {"Shared/scripts/resolve_android_env.sh", "Seed environment resolver"},
-                {".github/workflows/build-project.yml", "Seed manual build workflow"},
-                {".github/workflows/import-incoming-zip.yml", "Seed ZIP import workflow"},
+                {"Shared/scripts/detect_android_project.sh", "Sync detection script"},
+                {"Shared/scripts/resolve_android_env.sh", "Sync environment resolver"},
+                {"Shared/scripts/ci-init.gradle", "Sync repository mirrors"},
+                {".github/workflows/build-project.yml", "Sync manual build workflow"},
+                {".github/workflows/import-incoming-zip.yml", "Sync ZIP import workflow"},
         };
-        int done = 0;
+        int changed = 0;
         for (String[] f : files) {
             String path = f[0];
-            GitHub.Resp exists = GitHub.get(
+
+            String existingSha = "";
+            String existingB64 = "";
+            GitHub.Resp existing = GitHub.get(
                     "/repos/" + repoFull + "/contents/" + path + "?ref=" + branch, token);
-            if (exists.ok()) {
-                done++;
-                continue;
-            }
-            if (exists.code != 404) {
-                log("Setup check failed for " + path + " (HTTP " + exists.code + ")");
+            if (existing.ok()) {
+                JSONObject eo = new JSONObject(existing.body);
+                existingSha = GitHub.str(eo, "sha");
+                existingB64 = GitHub.str(eo, "content").replaceAll("\\s", "");
+            } else if (existing.code != 404) {
+                log("Setup check failed for " + path + " (HTTP " + existing.code + ")");
                 return;
             }
-            setStatus("setting up repo (" + (done + 1) + "/" + files.length + ")");
+
+            setStatus("syncing repo (" + (changed + 1) + "/" + files.length + ")");
             GitHub.Resp src = GitHub.get(
                     "/repos/" + SRC_REPO + "/contents/" + path + "?ref=" + SRC_BRANCH, token);
             if (!src.ok()) {
@@ -500,21 +505,33 @@ public class MainActivity extends Activity {
                         yaml.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         android.util.Base64.NO_WRAP);
             }
+
+            if (b64.equals(existingB64)) {
+                continue;
+            }
+
             JSONObject body = new JSONObject();
-            body.put("message", f[1]);
+            body.put("message", f[1] + ": " + path);
             body.put("content", b64);
             body.put("branch", branch);
+            if (!existingSha.isEmpty()) {
+                body.put("sha", existingSha);
+            }
             GitHub.Resp put = GitHub.request("PUT",
                     "/repos/" + repoFull + "/contents/" + path, token, body.toString());
             if (!put.ok()) {
-                log("Seed failed for " + path + " (HTTP " + put.code + "): " + shortBody(put.body));
+                log("Sync failed for " + path + " (HTTP " + put.code + "): " + shortBody(put.body));
                 log("The token also needs the 'workflow' scope.");
                 return;
             }
-            log("Seeded " + path);
-            done++;
+            log("Synced " + path);
+            changed++;
         }
-        log("Repo setup complete ✅  Select your source next.");
+        if (changed == 0) {
+            log("Repo is up to date ✅  Select your source next.");
+        } else {
+            log("Repo synced ✅  Select your source next.");
+        }
         setStatus("ready — select your source");
     }
 
