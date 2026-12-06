@@ -1,5 +1,7 @@
 package com.rajugay.githubbuildagent;
 
+import android.util.Base64;
+
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -56,8 +58,24 @@ final class GitHub {
         return requestUrl(url, method, token, jsonBody, "application/json", false);
     }
 
+    /** Call an OpenCode server endpoint protected by HTTP Basic auth. */
+    static Resp absoluteBasic(String url, String method, String user, String password,
+                              String jsonBody) throws IOException {
+        String credentials = user + ":" + password;
+        String auth = "Basic " + Base64.encodeToString(
+                credentials.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+        return requestUrlAuth(url, method, auth, jsonBody, "application/json", false);
+    }
+
     private static Resp requestUrl(String urlString, String method, String token,
                                    String body, String contentType, boolean api)
+            throws IOException {
+        String auth = (token != null && !token.isEmpty()) ? "Bearer " + token : null;
+        return requestUrlAuth(urlString, method, auth, body, contentType, api);
+    }
+
+    private static Resp requestUrlAuth(String urlString, String method, String authHeader,
+                                       String body, String contentType, boolean api)
             throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(urlString).openConnection();
         c.setRequestMethod(method);
@@ -71,8 +89,8 @@ final class GitHub {
             c.setRequestProperty("Accept", "application/json");
         }
         c.setRequestProperty("User-Agent", "compile-apps-build-agent");
-        if (token != null && !token.isEmpty()) {
-            c.setRequestProperty("Authorization", "Bearer " + token);
+        if (authHeader != null && !authHeader.isEmpty()) {
+            c.setRequestProperty("Authorization", authHeader);
         }
         if (body != null) {
             c.setDoOutput(true);

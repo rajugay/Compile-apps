@@ -388,7 +388,8 @@ public class ChatActivity extends Activity {
     private void send() {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
-        if (!text.startsWith("/") && token.isEmpty()) {
+        boolean ocMode = !prefs.getString("oc_url", "").trim().isEmpty();
+        if (!text.startsWith("/") && token.isEmpty() && !ocMode) {
             toast("Login on the Builder tab first");
             return;
         }
@@ -401,6 +402,12 @@ public class ChatActivity extends Activity {
         }
 
         addBubble("You", text, true, true);
+
+        if (!prefs.getString("oc_url", "").trim().isEmpty()) {
+            sendOpenCode(text);
+            return;
+        }
+
         spinner.setVisibility(View.VISIBLE);
 
         final String model = prefs.getString("ai_model",
@@ -449,6 +456,92 @@ public class ChatActivity extends Activity {
                 });
             }
         });
+    }
+
+    /** Literal OpenCode: POST /session then /session/:id/message on the user's server. */
+    private void sendOpenCode(final String text) {
+        spinner.setVisibility(View.VISIBLE);
+        exec.execute(() -> {
+            try {
+                String base = prefs.getString("oc_url", "").trim();
+                while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+                String user = prefs.getString("oc_user", "opencode").trim();
+                if (user.isEmpty()) user = "opencode";
+                String pass = prefs.getString("oc_pass", "");
+
+                JSONObject body = new JSONObject();
+                JSONArray parts = new JSONArray();
+                parts.put(new JSONObject().put("type", "text").put("text", text));
+                body.put("parts", parts);
+
+                String session = prefs.getString("oc_session_id", "");
+                GitHub.Resp r = null;
+
+                if (!session.isEmpty()) {
+                    r = GitHub.absoluteBasic(base + "/session/" + session + "/message",
+                            "POST", user, pass, body.toString());
+                }
+                if (session.isEmpty() || r == null || r.code == 404) {
+                    GitHub.Resp s = GitHub.absoluteBasic(base + "/session", "POST",
+                            user, pass, "{\"title\":\"Phone chat\"}");
+                    if (!s.ok()) throw new RuntimeException(httpError(s));
+                    session = GitHub.str(new JSONObject(s.body), "id");
+                    prefs.edit().putString("oc_session_id", session).apply();
+                    r = GitHub.absoluteBasic(base + "/session/" + session + "/message",
+                            "POST", user, pass, body.toString());
+                }
+                if (!r.ok()) throw new RuntimeException(httpError(r));
+
+                String reply = extractParts(r.body);
+                if (reply.isEmpty()) reply = "(empty reply)";
+                final String out = reply;
+                runOnUiThread(() -> {
+                    spinner.setVisibility(View.GONE);
+                    addBubble("Assistant", out, false, true);
+                });
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                runOnUiThread(() -> {
+                    spinner.setVisibility(View.GONE);
+                    addBubble("Assistant", "OpenCode server error: " + msg, false, true);
+                });
+            }
+        });
+    }
+
+    private String extractParts(String body) {
+        try {
+            JSONObject o = new JSONObject(body);
+            JSONArray parts = o.optJSONArray("parts");
+            if (parts == null) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject p = parts.getJSONObject(i);
+                if ("text".equals(GitHub.str(p, "type"))) {
+                    String t = GitHub.str(p, "text");
+                    if (!t.isEmpty()) {
+                        if (sb.length() > 0) sb.append("\n");
+                        sb.append(t);
+                    }
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private String httpError(GitHub.Resp r) {
+        String msg = "";
+        try {
+            msg = GitHub.str(new JSONObject(r.body), "message");
+        } catch (Exception ignored) {}
+        if (msg.isEmpty()) msg = r.body.trim();
+        if (msg.length() > 200) msg = msg.substring(0, 200) + "…";
+        String hint = r.code == 401
+                ? " (password galat hai?)"
+                : r.code == 404 ? " (URL/galat path?)" : "";
+        return "HTTP " + r.code + hint + (msg.isEmpty() ? "" : " · " + msg);
     }
 
     private void handleCommand(String cmd) {
@@ -598,7 +691,9 @@ public class ChatActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
-        box.setPadding(p, dp(8), p, 0);
+        box.setPadding(p, dp(8), p, dp(8));
+
+        box.addView(section("GitHub Models / OpenAI-compatible"));
 
         EditText url = new EditText(this);
         url.setHint("Chat completions URL");
@@ -619,22 +714,66 @@ public class ChatActivity extends Activity {
         model.setTextSize(12);
         box.addView(model);
 
+        box.addView(section("OpenCode server (literal opencode)"));
+
+        EditText ocUrl = new EditText(this);
+        ocUrl.setHint("http://192.168.1.5:4096");
+        ocUrl.setText(prefs.getString("oc_url", ""));
+        ocUrl.setTextSize(12);
+        ocUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(ocUrl);
+
+        EditText ocUser = new EditText(this);
+        ocUser.setHint("username (default opencode)");
+        ocUser.setText(prefs.getString("oc_user", "opencode"));
+        ocUser.setTextSize(12);
+        box.addView(ocUser);
+
+        EditText ocPass = new EditText(this);
+        ocPass.setHint("server password");
+        ocPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ocPass.setText(prefs.getString("oc_pass", ""));
+        ocPass.setTextSize(12);
+        box.addView(ocPass);
+
+        TextView help = text("PC pe chalao:  OPENCODE_SERVER_PASSWORD=pass opencode serve "
+                + "--hostname 0.0.0.0 --port 4096\n"
+                + "URL bharte hi chat seedha us server se baat karegi. Khali chhodo to "
+                + "upar wala API use hoga.", 11, MUTED, false);
+        help.setPadding(0, dp(6), 0, 0);
+        box.addView(help);
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
+
         new AlertDialog.Builder(this)
                 .setTitle("AI provider")
-                .setMessage("Default: GitHub Models (GitHub token). "
-                        + "You can point this at any OpenAI-compatible endpoint.")
-                .setView(box)
+                .setView(sc)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save", (d, w) -> {
+                    String oldOc = prefs.getString("oc_url", "");
+                    String newOc = ocUrl.getText().toString().trim();
                     prefs.edit()
                             .putString("ai_url", url.getText().toString().trim())
                             .putString("ai_key", key.getText().toString().trim())
                             .putString("ai_model", model.getText().toString().trim())
+                            .putString("oc_url", newOc)
+                            .putString("oc_user", ocUser.getText().toString().trim())
+                            .putString("oc_pass", ocPass.getText().toString().trim())
                             .apply();
+                    if (!newOc.equals(oldOc)) {
+                        prefs.edit().remove("oc_session_id").apply();
+                    }
                     selectModel(model.getText().toString().trim());
-                    toast("Saved");
+                    toast(newOc.isEmpty() ? "Saved" : "OpenCode server saved");
                 })
                 .show();
+    }
+
+    private TextView section(String label) {
+        TextView t = text(label, 12, ACCENT, true);
+        t.setPadding(0, dp(12), 0, dp(2));
+        return t;
     }
 
     /* -------------------------------------------------------------- bubbles */
