@@ -505,6 +505,23 @@ public class HomeActivity extends Activity {
 
     /* -------------------------------------------------------------- actions */
 
+    private void showRuntimeInfo() {
+        new AlertDialog.Builder(this)
+                .setTitle("OpenCode on Android")
+                .setMessage("The opencode CLI is a Node.js/Linux program, and an APK "
+                        + "sandbox cannot execute a Node runtime. There is no supported "
+                        + "embedded Android build of it.\n\n"
+                        + "Anti Gem therefore connects to a real `opencode serve` instance "
+                        + "on your PC/server over HTTP, with START/STOP/RESTART and a "
+                        + "health check. If you have no server, use the OpenAI-compatible "
+                        + "mode (GitHub Models or your own endpoint).\n\n"
+                        + "No Termux dependency and no fake AI.")
+                .setPositiveButton("Open AI settings",
+                        (d, w) -> startActivity(providerIntent()))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
     private void settingsDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -525,6 +542,10 @@ public class HomeActivity extends Activity {
         TextView provider = ui.button("AI provider & OpenCode server", false,
                 () -> startActivity(providerIntent()));
         box.addView(provider, lp);
+
+        TextView runtime = ui.button("Why no built-in OpenCode runtime?", false,
+                this::showRuntimeInfo);
+        box.addView(runtime, lp);
 
         TextView signOut = ui.button("Sign out of GitHub", false,
                 () -> confirmSignOut());

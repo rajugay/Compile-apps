@@ -1,4 +1,4 @@
-# OpenCode on Android (Anti Gem 2.7)
+# OpenCode on Android (Anti Gem 2.8)
 
 ## What is supported
 

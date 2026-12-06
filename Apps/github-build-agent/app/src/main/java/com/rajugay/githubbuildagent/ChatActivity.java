@@ -79,6 +79,7 @@ public class ChatActivity extends Activity {
     private Spinner modelSpinner;
     private ArrayAdapter<String> modelAdapter;
     private TextView titleView;
+    private TextView providerBadge;
 
     private TextView serverStatus, serverDetail;
     private View serverDot;
@@ -417,6 +418,10 @@ public class ChatActivity extends Activity {
     }
 
     private void renderServer() {
+        if (providerBadge != null) providerBadge.setText(ocActive() ? "OPENCODE" : "API");
+        if (input != null) {
+            input.setHint(ocActive() ? "Message opencode…" : "Message AI…");
+        }
         if (serverStrip == null || serverStatus == null) return;
         if (ocBase().isEmpty()) {
             serverState = ST_UNCONFIGURED;
@@ -492,6 +497,7 @@ public class ChatActivity extends Activity {
         row.setPadding(dp(12), dp(4), dp(8), dp(4));
 
         TextView provider = text(ocActive() ? "OPENCODE" : "API", 9, ACCENT, true);
+        providerBadge = provider;
         provider.setLetterSpacing(0.06f);
         provider.setBackground(ui.pill(ui.accentSoft, 7, 0));
         provider.setPadding(dp(7), dp(5), dp(7), dp(5));
@@ -672,25 +678,30 @@ public class ChatActivity extends Activity {
      */
     private void refreshModels(final boolean announce) {
         if (announce) toast(ocActive() ? "Loading OpenCode models…" : "Loading models…");
+        final boolean ocBackend = ocActive();
         exec.execute(() -> {
             List<String> found = new ArrayList<>();
             String error = null;
             try {
-                found = ocActive() ? fetchOpenCodeModels() : fetchOpenAiModels();
+                found = ocBackend ? fetchOpenCodeModels() : fetchOpenAiModels();
             } catch (Exception e) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
             }
             final List<String> result = found;
             final String err = error;
             runOnUiThread(() -> {
+                if (ocBackend != ocActive()) return; // backend switched meanwhile
                 if (!result.isEmpty()) {
+                    String current = storedModel();
+                    String choose = result.contains(current) ? current : result.get(0);
                     try {
                         prefs.edit()
-                                .putString(ocActive() ? "oc_models" : "ai_models",
+                                .putString(ocBackend ? "oc_models" : "ai_models",
                                         new JSONArray(result).toString())
+                                .putString(ocBackend ? "oc_model" : "ai_model", choose)
                                 .apply();
                     } catch (Exception ignored) {}
-                    setModelChoices(requestModel());
+                    setModelChoices(choose);
                     if (announce) toast("Loaded " + result.size() + " models");
                 } else if (announce) {
                     toast(err != null ? err : "No models returned by the backend");
@@ -1435,18 +1446,31 @@ public class ChatActivity extends Activity {
                               boolean loadModels) {
         String oldOc = prefs.getString("oc_url", "");
         String newOc = ocUrl.getText().toString().trim();
+        String oldAiUrl = prefs.getString("ai_url", MODELS_URL);
+        String newAiUrl = url.getText().toString().trim();
         String newModel = model.getText().toString().trim();
 
+        boolean oldOcActive = !oldOc.trim().isEmpty();
+        boolean newOcActive = !newOc.isEmpty();
+        String oldBackendModel = oldOcActive
+                ? prefs.getString("oc_model", "") : prefs.getString("ai_model", "");
+        if (oldOcActive != newOcActive && newModel.equals(oldBackendModel)) {
+            newModel = ""; // do not carry a model id across backends
+        }
+
         SharedPreferences.Editor e = prefs.edit()
-                .putString("ai_url", url.getText().toString().trim())
+                .putString("ai_url", newAiUrl)
                 .putString("oc_url", newOc)
                 .putString("oc_user", ocUser.getText().toString().trim());
-        if (!newOc.isEmpty()) e.putBoolean("oc_enabled", true);
-        if (!newOc.equals(oldOc)) {
-            e.remove("oc_session_id").remove("oc_models").remove("oc_model");
+        if (newOcActive) e.putBoolean("oc_enabled", true);
+        if (!newAiUrl.equals(oldAiUrl)) {
+            e.remove("ai_models");
         }
-        if (newOc.isEmpty()) e.putString("ai_model", newModel);
-        else e.putString("oc_model", newModel);
+        if (!newOc.equals(oldOc)) {
+            e.remove("oc_session_id").remove("oc_models");
+        }
+        if (newOcActive) e.putString("oc_model", newModel);
+        else e.putString("ai_model", newModel);
         e.apply();
         Secret.put(this, prefs, "ai_key", key.getText().toString().trim());
         Secret.put(this, prefs, "oc_pass", ocPass.getText().toString().trim());
