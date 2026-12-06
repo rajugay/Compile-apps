@@ -1,4 +1,13 @@
-# OpenCode on Android (Anti Gem 3.1)
+# OpenCode on Android (Anti Gem 3.3)
+
+3.3 replaces the line-based terminal with a real **PTY terminal**
+(Termux terminal-emulator/terminal-view via jitpack, the same libraries
+antigem/antigem uses): `libtermux.so` forkptys `/system/bin/sh -i`, the
+emulator answers terminal queries and renders full-screen apps, so bare
+`opencode` now opens its OpenTUI TUI (verified: alternate-screen entry,
+no "opentui is not supported" — the bundled libopentui.so is proot-bound
+over the binary's hard-coded Termux fallback path). Extra-keys row
+(Esc/arrows/Ctrl/PgUp...) covers TUI keys on the soft keyboard.
 
 3.1 adds start-of-app auto-setup following antigem/antigem's terminal
 pattern `ensureOpenCodeWrapper`: `LocalRuntime.ensureTerminalSetup` writes

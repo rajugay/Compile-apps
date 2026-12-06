@@ -12,6 +12,8 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // Termux terminal-emulator/terminal-view (PTY + full-screen rendering)
+        maven { url 'https://jitpack.io' }
     }
 }
 

@@ -28,7 +28,7 @@ public final class LocalRuntime {
     public static final String PID_KEY = "local_pid";
     public static final String DEFAULT_PORT = "4096";
     /** Bump when the launcher/termrc contents change; setup rewrites on mismatch. */
-    public static final int SETUP_VERSION = 3;
+    public static final int SETUP_VERSION = 4;
     public static final String SETUP_VERSION_KEY = "local_setup_version";
     public static final String SETUP_AT_KEY = "local_setup_at";
     private static final String LAUNCHER_MARKER =
@@ -222,17 +222,6 @@ public final class LocalRuntime {
                 + "export LD_PRELOAD=\"$AG_NATIVE/libtalloc.so:$AG_NATIVE/libtagfix.so\"\n"
                 + "export OPENTUI_LIB_PATH=\"$AG_NATIVE/libopentui.so\"\n"
                 + "export OPENCODE_DISABLE_TUI_AUDIO=\"${OPENCODE_DISABLE_TUI_AUDIO:-1}\"\n"
-                + "# Bare `opencode` opens the full-screen TUI, which needs a PTY\n"
-                + "# this line terminal does not have — explain instead of a cryptic error.\n"
-                + "if [ \"$#\" -eq 0 ]; then\n"
-                + "  echo \"OpenCode TUI (bare opencode) needs a full-screen terminal.\"\n"
-                + "  echo \"In this terminal use one of:\"\n"
-                + "  echo \"  opencode run \\\"your prompt\\\"   one-shot question\"\n"
-                + "  echo \"  opencode models            providers/models\"\n"
-                + "  echo \"  opencode serve --port 4096  headless server\"\n"
-                + "  echo \"Or chat in the AI tab (the bundled server auto-starts).\"\n"
-                + "  exit 0\n"
-                + "fi\n"
                 // The binary falls back to a hard-coded Termux path for
                 // libopentui.so and throws "opentui is not supported..." when
                 // it is missing; the bind makes that path exist under proot.
@@ -244,12 +233,8 @@ public final class LocalRuntime {
     private static String termRc(String nd) {
         return "AG_NATIVE='" + nd + "'\n"
                 + "export PATH=\"$HOME/bin:$PATH\"\n"
-                + "oc() { if [ \"$#\" -eq 0 ]; then "
-                + "echo \"OpenCode TUI (bare opencode) needs a full-screen terminal.\"; "
-                + "echo \"Use: opencode run \\\"prompt\\\" | opencode models | opencode serve --port 4096\"; "
-                + "echo \"Or chat in the AI tab (bundled server auto-starts).\"; "
-                + "return 0; fi; "
-                + "PROOT_LOADER=\"$AG_NATIVE/libproot_loader.so\" "
+                + "PS1='$ '\n"
+                + "oc() { PROOT_LOADER=\"$AG_NATIVE/libproot_loader.so\" "
                 + "PROOT_TMP_DIR=\"$TMPDIR\" LD_LIBRARY_PATH=\"$AG_NATIVE\" "
                 + "OPENTUI_LIB_PATH=\"$AG_NATIVE/libopentui.so\" "
                 + "OPENCODE_DISABLE_TUI_AUDIO=1 "
@@ -273,11 +258,12 @@ public final class LocalRuntime {
                 + "                    opencode models\n"
                 + "                    opencode run \"your prompt\"\n"
                 + "                    opencode serve --port 5000\n"
-                + "                    (bare opencode = full-screen TUI, which\n"
-                + "                     needs a PTY — use the AI tab instead)\n"
+                + "                    opencode        (bare = full-screen TUI)\n"
                 + "\n"
-                + "  Not available: apt/pkg, root, full-screen TUI apps (no PTY),\n"
-                + "  interactive editors. Long output stays in the scrollback.\n"
+                + "  Real PTY terminal: full-screen apps (opencode TUI, vim)\n"
+                + "  work. Not available: apt/pkg, root. The soft keyboard\n"
+                + "  shows when you tap the terminal; extra-keys row below\n"
+                + "  has Esc/arrows/Ctrl for TUI use.\n"
                 + "AGEOF\n"
                 + "}\n";
     }
