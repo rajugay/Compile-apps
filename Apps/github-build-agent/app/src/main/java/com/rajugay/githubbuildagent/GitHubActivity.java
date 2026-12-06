@@ -180,8 +180,9 @@ public class GitHubActivity extends Activity {
         bar.setPadding(dp(4), dp(4), dp(4), dp(4));
 
         bar.addView(navItem("Repos", this::showHome));
+        bar.addView(navItem("Chat", () -> startActivity(new Intent(this, ChatActivity.class))));
+        bar.addView(navItem("Terminal", () -> startActivity(new Intent(this, TerminalActivity.class))));
         bar.addView(navItem("Builder", () -> finish()));
-        bar.addView(navItem("Sign out", this::confirmSignOut));
         return bar;
     }
 
@@ -231,6 +232,58 @@ public class GitHubActivity extends Activity {
         c.addView(p);
         c.addView(action("Open Builder", true, this::finish));
         content.addView(c);
+    }
+
+    private void newRepoDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(16);
+        box.setPadding(p, dp(8), p, 0);
+
+        EditText name = new EditText(this);
+        name.setHint("repository-name");
+        name.setSingleLine(true);
+        box.addView(name);
+
+        EditText desc = new EditText(this);
+        desc.setHint("description (optional)");
+        box.addView(desc);
+
+        android.widget.CheckBox priv = new android.widget.CheckBox(this);
+        priv.setText("Private");
+        priv.setChecked(true);
+        box.addView(priv);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("New repository")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String repoName = name.getText().toString().trim();
+                    if (repoName.isEmpty()) {
+                        toast("Repository name is required");
+                        return;
+                    }
+                    try {
+                        JSONObject body = new JSONObject();
+                        body.put("name", repoName);
+                        body.put("private", priv.isChecked());
+                        body.put("auto_init", true);
+                        String description = desc.getText().toString().trim();
+                        if (!description.isEmpty()) body.put("description", description);
+                        callMethod("POST", "/user/repos", body.toString(), b -> {
+                            dialog.dismiss();
+                            toast("Repository created ✅");
+                            showHome();
+                        });
+                    } catch (Exception e) {
+                        toast("Could not build request: " + e.getMessage());
+                    }
+                }));
+        dialog.show();
     }
 
     private void confirmSignOut() {
@@ -294,6 +347,9 @@ public class GitHubActivity extends Activity {
             public void afterTextChanged(Editable s) {}
         });
 
+        TextView newRepo = action("+ New repository", false, this::newRepoDialog);
+        content.addView(newRepo);
+
         repoListHost = new LinearLayout(this);
         repoListHost.setOrientation(LinearLayout.VERTICAL);
         content.addView(repoListHost);
@@ -342,6 +398,11 @@ public class GitHubActivity extends Activity {
         col.addView(st);
         row.addView(col);
         c.addView(row);
+
+        TextView signOut = text("Sign out", 12, ACCENT, false);
+        signOut.setPadding(0, dp(8), 0, 0);
+        signOut.setOnClickListener(v -> confirmSignOut());
+        c.addView(signOut);
         return c;
     }
 

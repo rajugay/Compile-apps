@@ -50,6 +50,12 @@ final class GitHub {
                 "application/x-www-form-urlencoded", false);
     }
 
+    /** Call any absolute HTTPS endpoint (e.g. GitHub Models) with a token. */
+    static Resp absolute(String url, String method, String token, String jsonBody)
+            throws IOException {
+        return requestUrl(url, method, token, jsonBody, "application/json", false);
+    }
+
     private static Resp requestUrl(String urlString, String method, String token,
                                    String body, String contentType, boolean api)
             throws IOException {

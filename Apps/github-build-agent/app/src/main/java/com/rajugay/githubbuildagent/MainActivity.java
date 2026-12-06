@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -126,23 +128,25 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(14);
         root.setPadding(pad, pad, pad, pad);
-        root.setBackgroundColor(0xfff5f6f8);
+        root.setBackgroundColor(0xffffffff);
 
         TextView title = new TextView(this);
         title.setText("GitHub + Build");
         title.setTextSize(22);
-        title.setTextColor(0xff111827);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(0xff1f2328);
         root.addView(title);
 
         TextView hint = new TextView(this);
-        hint.setText("Your GitHub login → your private repo → your source → APK in Downloads.");
+        hint.setText("GitHub, chat, terminal and one-click APK builds — all in one app.");
         hint.setTextSize(12);
-        hint.setTextColor(0xff4b5563);
-        hint.setPadding(0, dp(2), 0, dp(10));
+        hint.setTextColor(0xff57606a);
+        hint.setPadding(0, dp(2), 0, dp(12));
         root.addView(hint);
 
         Button gitHubBtn = new Button(this);
-        gitHubBtn.setText("Open GitHub — repos, code, Actions, issues, PRs");
+        gitHubBtn.setText("Open GitHub →");
+        styleButton(gitHubBtn, false);
         gitHubBtn.setOnClickListener(v -> {
             if (token.isEmpty()) {
                 toast("Login first — then GitHub opens here.");
@@ -154,13 +158,21 @@ public class MainActivity extends Activity {
 
         loginBox = new LinearLayout(this);
         loginBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(loginBox);
+        loginBox.setBackground(cardBg());
+        int loginPad = dp(14);
+        loginBox.setPadding(loginPad, loginPad, loginPad, loginPad);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = dp(10);
+        llp.bottomMargin = dp(4);
+        root.addView(loginBox, llp);
 
         TextView step1 = new TextView(this);
-        step1.setText("STEP 1 — Login");
-        step1.setTextSize(13);
-        step1.setTextColor(0xff111827);
-        step1.setPadding(0, 0, 0, dp(4));
+        step1.setText("STEP 1 · LOGIN");
+        step1.setTextSize(11);
+        step1.setTypeface(Typeface.DEFAULT_BOLD);
+        step1.setTextColor(0xff57606a);
+        step1.setPadding(0, 0, 0, dp(6));
         loginBox.addView(step1);
 
         patEdit = new EditText(this);
@@ -171,12 +183,14 @@ public class MainActivity extends Activity {
 
         Button tokenPageBtn = new Button(this);
         tokenPageBtn.setText("Create a token (opens GitHub) ↗");
+        styleButton(tokenPageBtn, false);
         tokenPageBtn.setOnClickListener(v -> openUrl(
                 "https://github.com/settings/tokens/new?scopes=repo,workflow&description=Compile%20Apps%20Build%20Agent"));
         loginBox.addView(full(tokenPageBtn));
 
         loginTokenBtn = new Button(this);
         loginTokenBtn.setText("Login with token");
+        styleButton(loginTokenBtn, true);
         loginTokenBtn.setOnClickListener(v -> {
             String t = patEdit.getText().toString().trim();
             if (t.isEmpty()) {
@@ -202,6 +216,7 @@ public class MainActivity extends Activity {
 
         loginDeviceBtn = new Button(this);
         loginDeviceBtn.setText("Login with GitHub (device code)");
+        styleButton(loginDeviceBtn, false);
         loginDeviceBtn.setOnClickListener(v -> {
             String c = clientIdEdit.getText().toString().trim();
             if (c.isEmpty()) {
@@ -214,32 +229,37 @@ public class MainActivity extends Activity {
         loginBox.addView(full(loginDeviceBtn));
 
         TextView step2 = new TextView(this);
-        step2.setText("STEP 2 — Select your project source");
-        step2.setTextSize(13);
-        step2.setTextColor(0xff111827);
-        step2.setPadding(0, dp(12), 0, dp(4));
+        step2.setText("STEP 2 · PROJECT SOURCE");
+        step2.setTextSize(11);
+        step2.setTypeface(Typeface.DEFAULT_BOLD);
+        step2.setTextColor(0xff57606a);
+        step2.setPadding(0, dp(14), 0, dp(6));
         root.addView(step2);
 
         pickZipBtn = new Button(this);
         pickZipBtn.setText("Select ZIP");
+        styleButton(pickZipBtn, false);
         pickZipBtn.setOnClickListener(v -> choose(false));
         root.addView(full(pickZipBtn));
 
         pickFolderBtn = new Button(this);
         pickFolderBtn.setText("Select folder");
+        styleButton(pickFolderBtn, false);
         pickFolderBtn.setOnClickListener(v -> choose(true));
         root.addView(full(pickFolderBtn));
 
         buildBtn = new Button(this);
         buildBtn.setText("Upload + Build + Download APK");
+        styleButton(buildBtn, true);
         buildBtn.setOnClickListener(v -> runAsync(this::uploadAndBuild));
         root.addView(full(buildBtn));
 
         TextView step3 = new TextView(this);
-        step3.setText("STEP 3 — Watch progress");
-        step3.setTextSize(13);
-        step3.setTextColor(0xff111827);
-        step3.setPadding(0, dp(12), 0, dp(4));
+        step3.setText("STEP 3 · PROGRESS");
+        step3.setTextSize(11);
+        step3.setTypeface(Typeface.DEFAULT_BOLD);
+        step3.setTextColor(0xff57606a);
+        step3.setPadding(0, dp(14), 0, dp(6));
         root.addView(step3);
 
         LinearLayout statusRow = new LinearLayout(this);
@@ -263,9 +283,12 @@ public class MainActivity extends Activity {
 
         logView = new TextView(this);
         logView.setTextSize(11);
-        logView.setTextColor(0xff374151);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTextColor(0xff1f2328);
         logView.setTextIsSelectable(true);
-        logView.setPadding(0, dp(6), 0, 0);
+        logView.setBackground(cardBg());
+        int logPad = dp(10);
+        logView.setPadding(logPad, logPad, logPad, logPad);
         scroll = new ScrollView(this);
         scroll.addView(logView);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -277,9 +300,32 @@ public class MainActivity extends Activity {
     }
 
     private Button full(Button b) {
-        b.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        b.setLayoutParams(lp);
         return b;
+    }
+
+    private void styleButton(Button b, boolean primary) {
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(primary ? 0xffffffff : 0xff0969da);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(primary ? 0xff1f883d : 0xffffffff);
+        g.setCornerRadius(dp(8));
+        g.setStroke(dp(1), primary ? 0xff1f883d : 0xffd0d7de);
+        b.setBackground(g);
+        b.setPadding(dp(12), dp(10), dp(12), dp(10));
+        b.setStateListAnimator(null);
+    }
+
+    private GradientDrawable cardBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xffffffff);
+        g.setCornerRadius(dp(10));
+        g.setStroke(dp(1), 0xffd0d7de);
+        return g;
     }
 
     private int dp(int v) {
