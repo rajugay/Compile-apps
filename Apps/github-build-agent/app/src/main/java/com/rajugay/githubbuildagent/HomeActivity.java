@@ -74,7 +74,10 @@ public class HomeActivity extends Activity {
         String sig = prefs.getString("token", "") + "|" + prefs.getString("login", "")
                 + "|" + prefs.getString("builds", "") + "|" + prefs.getString("oc_url", "")
                 + "|" + prefs.getString("oc_state", "") + "|" + prefs.getString("ai_model", "")
-                + "|" + prefs.getString("oc_model", "");
+                + "|" + prefs.getString("oc_model", "") + "|" + prefs.getBoolean("oc_termux", false)
+                + "|" + prefs.getString("oc_port", "") + "|" + prefs.getBoolean("termux_ready", false)
+                + "|" + prefs.getString("termux_server_state", "")
+                + "|" + prefs.getBoolean("termux_ext_ok", false);
         if (sig.equals(lastSignature)) return;
         try {
             render();
@@ -278,9 +281,19 @@ public class HomeActivity extends Activity {
 
         String ocUrl = prefs.getString("oc_url", "").trim();
         String ocState = prefs.getString("oc_state", "unconfigured");
+        boolean termuxMode = prefs.getBoolean("oc_termux", false);
+        boolean termuxReady = prefs.getBoolean("termux_ready", false);
         boolean aiReady = !token.isEmpty() || "online".equals(ocState);
         String aiDetail;
-        if (!ocUrl.isEmpty()) {
+        if (termuxMode) {
+            if ("online".equals(ocState)) aiDetail = "Termux runtime · ONLINE";
+            else if (!TermuxManager.installed(this)) aiDetail = "Termux not installed";
+            else if (!TermuxManager.permissionGranted(this)) aiDetail = "Termux permission needed";
+            else if (!termuxReady) aiDetail = "Termux · setup incomplete";
+            else if ("offline".equals(ocState)) aiDetail = "Termux · server OFFLINE";
+            else if ("stopped".equals(ocState)) aiDetail = "Termux · stopped";
+            else aiDetail = "Termux · ready";
+        } else if (!ocUrl.isEmpty()) {
             if ("online".equals(ocState)) aiDetail = "OpenCode server · ONLINE";
             else if ("offline".equals(ocState)) aiDetail = "OpenCode server · OFFLINE";
             else if ("stopped".equals(ocState)) aiDetail = "OpenCode server · stopped";
@@ -291,6 +304,23 @@ public class HomeActivity extends Activity {
             aiDetail = "Not configured";
         }
         card.addView(checkRow("AI backend", aiReady, aiDetail, this::openProvider));
+
+        boolean runtimeReady = TermuxManager.installed(this)
+                && TermuxManager.permissionGranted(this) && termuxReady;
+        String runtimeDetail;
+        if (!TermuxManager.installed(this)) {
+            runtimeDetail = "Termux not installed · open setup";
+        } else if (!TermuxManager.permissionGranted(this)) {
+            runtimeDetail = "RUN_COMMAND permission required";
+        } else if (!termuxReady) {
+            runtimeDetail = "Termux " + TermuxManager.versionName(this) + " · setup incomplete";
+        } else {
+            String server = prefs.getString("termux_server_state", "");
+            runtimeDetail = "Termux " + TermuxManager.versionName(this) + " · ready"
+                    + ("running".equals(server) ? " · server running" : "");
+        }
+        card.addView(checkRow("OpenCode runtime", runtimeReady, runtimeDetail,
+                () -> startActivity(new Intent(this, TermuxSetupActivity.class))));
 
         card.addView(checkRow("Build pipeline", true, "GitHub Actions · remote",
                 () -> {
@@ -508,16 +538,19 @@ public class HomeActivity extends Activity {
     private void showRuntimeInfo() {
         new AlertDialog.Builder(this)
                 .setTitle("OpenCode on Android")
-                .setMessage("The opencode CLI is a Node.js/Linux program, and an APK "
-                        + "sandbox cannot execute a Node runtime. There is no supported "
-                        + "embedded Android build of it.\n\n"
-                        + "Anti Gem therefore connects to a real `opencode serve` instance "
-                        + "on your PC/server over HTTP, with START/STOP/RESTART and a "
-                        + "health check. If you have no server, use the OpenAI-compatible "
-                        + "mode (GitHub Models or your own endpoint).\n\n"
-                        + "No Termux dependency and no fake AI.")
-                .setPositiveButton("Open AI settings",
-                        (d, w) -> startActivity(providerIntent()))
+                .setMessage("OpenCode runs as a real process inside Termux, in the background. "
+                        + "Anti Gem is only the interface: it detects Termux, runs fixed setup "
+                        + "scripts through the supported RUN_COMMAND intent, starts and stops "
+                        + "the managed `opencode serve` process on 127.0.0.1, and connects to "
+                        + "its real HTTP API.\n\n"
+                        + "Termux is never bundled. You install it separately and grant "
+                        + "\"Run commands in Termux environment\" plus allow-external-apps. "
+                        + "Anti Gem never bypasses those Android security settings and has no "
+                        + "terminal tab of its own.\n\n"
+                        + "If Termux is not available, the OpenAI-compatible API mode still "
+                        + "works (GitHub Models or your own endpoint).")
+                .setPositiveButton("Runtime setup",
+                        (d, w) -> startActivity(new Intent(this, TermuxSetupActivity.class)))
                 .setNegativeButton("Close", null)
                 .show();
     }
@@ -543,9 +576,13 @@ public class HomeActivity extends Activity {
                 () -> startActivity(providerIntent()));
         box.addView(provider, lp);
 
-        TextView runtime = ui.button("Why no built-in OpenCode runtime?", false,
-                this::showRuntimeInfo);
+        TextView runtime = ui.button("OpenCode runtime (Termux)", false,
+                () -> startActivity(new Intent(this, TermuxSetupActivity.class)));
         box.addView(runtime, lp);
+
+        TextView why = ui.button("How the Termux runtime works", false,
+                this::showRuntimeInfo);
+        box.addView(why, lp);
 
         TextView signOut = ui.button("Sign out of GitHub", false,
                 () -> confirmSignOut());
@@ -569,7 +606,7 @@ public class HomeActivity extends Activity {
         } catch (Exception ignored) {}
         return "Anti Gem · GitHub + Build v" + version
                 + "\nAI: GitHub Models or your own OpenAI-compatible API."
-                + "\nOpenCode: connect to an `opencode serve` instance over HTTP."
+                + "\nOpenCode: real server inside Termux (background) or on your LAN."
                 + "\nBuilds run remotely on GitHub Actions.";
     }
 

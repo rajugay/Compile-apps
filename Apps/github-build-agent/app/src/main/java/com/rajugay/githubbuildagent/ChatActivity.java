@@ -48,7 +48,7 @@ import java.util.concurrent.Executors;
  *    START / STOP / RESTART controls and a health check before "ONLINE".
  * Models are discovered from the backend, never invented.
  */
-public class ChatActivity extends Activity {
+public class ChatActivity extends Activity implements TermuxManager.Callback {
 
     private static final String MODELS_URL =
             "https://models.github.ai/inference/chat/completions";
@@ -96,6 +96,11 @@ public class ChatActivity extends Activity {
     private JSONArray history = new JSONArray();
     private JSONArray sessions = new JSONArray();
     private int sessionIndex = 0;
+
+    /** One automatic recovery/start attempt per screen instance. */
+    private boolean autoStartTried;
+    private boolean termuxBusy;
+    private long termuxSentAt;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -154,15 +159,40 @@ public class ChatActivity extends Activity {
         renderCurrent();
         renderServer();
 
-        if (!ocBase().isEmpty() && ocActive()) checkServer(false);
         if (!token.isEmpty() || !Secret.get(this, prefs, "ai_key").trim().isEmpty()
-                || ocActive()) {
+                || (ocActive() && !termuxMode())) {
             refreshModels(false);
         }
 
         if (getIntent().getBooleanExtra("open_provider", false)) {
             messages.post(this::providerDialog);
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        TermuxManager.setCallback(this);
+        syncPendingTermux();
+        renderServer();
+        // Re-check on every resume (including returning from runtime setup) so
+        // ONLINE always reflects a real response, not a stored claim.
+        if (canProbe()) checkServer(false);
+    }
+
+    /** Only probe when the configured runtime can actually have a listener. */
+    private boolean canProbe() {
+        if (ocBase().isEmpty() || !ocActive()) return false;
+        if (!termuxMode()) return true;
+        return prefs.getBoolean("termux_ready", false)
+                && TermuxManager.installed(this)
+                && TermuxManager.permissionGranted(this);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        TermuxManager.clearCallback(this);
     }
 
     @Override
@@ -393,6 +423,10 @@ public class ChatActivity extends Activity {
     }
 
     private void onStartServer() {
+        if (termuxMode()) {
+            startTermuxServer(false);
+            return;
+        }
         if (ocBase().isEmpty()) {
             providerDialog();
             return;
@@ -401,13 +435,83 @@ public class ChatActivity extends Activity {
         checkServer(true);
     }
 
+    private void startTermuxServer(final boolean restart) {
+        if (termuxBusy) {
+            toast("A Termux command is already running");
+            return;
+        }
+        if (!TermuxManager.installed(this)) {
+            toast("Termux is not installed");
+            openRuntimeSetup();
+            return;
+        }
+        if (!TermuxManager.permissionGranted(this)) {
+            toast("Grant Anti Gem the Termux RUN_COMMAND permission first");
+            openRuntimeSetup();
+            return;
+        }
+        if (!prefs.getBoolean("termux_ready", false)) {
+            toast("Finish the OpenCode runtime setup first");
+            openRuntimeSetup();
+            return;
+        }
+        termuxBusy = true;
+        termuxSentAt = System.currentTimeMillis();
+        prefs.edit().putBoolean("oc_enabled", true).apply();
+        setServerState(ST_CHECKING, (restart ? "Restarting" : "Starting")
+                + " Termux runtime on 127.0.0.1:" + termuxPort() + "…", 0);
+        try {
+            TermuxManager.runServerScript(this,
+                    restart ? TermuxManager.RESTART : TermuxManager.START,
+                    termuxPort(),
+                    Secret.get(this, prefs, "oc_pass"),
+                    prefs.getString("oc_provider", ""),
+                    Secret.get(this, prefs, "oc_key"),
+                    this);
+        } catch (Exception e) {
+            termuxBusy = false;
+            setServerState(ST_OFFLINE, TermuxManager.friendly(e), 0);
+            toast(TermuxManager.friendly(e));
+        }
+    }
+
     private void onStopServer() {
+        if (termuxMode()) {
+            if (termuxBusy) {
+                toast("A Termux command is already running");
+                return;
+            }
+            if (!TermuxManager.installed(this)
+                    || !TermuxManager.permissionGranted(this)) {
+                prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+                setServerState(ST_STOPPED, "Integration disabled", 0);
+                return;
+            }
+            termuxBusy = true;
+            termuxSentAt = System.currentTimeMillis();
+            // Persist the user's intent now: if the result arrives while this
+            // screen is paused, resume must not auto-restart the server.
+            prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+            setServerState(ST_CHECKING, "Stopping the managed Termux process…", 0);
+            try {
+                TermuxManager.runServerScript(this, TermuxManager.STOP, termuxPort(),
+                        "", "", "", this);
+            } catch (Exception e) {
+                termuxBusy = false;
+                setServerState(ST_OFFLINE, TermuxManager.friendly(e), 0);
+            }
+            return;
+        }
         prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
         setServerState(ST_STOPPED, ocBase(), 0);
         toast("OpenCode server disconnected");
     }
 
     private void onRestartServer() {
+        if (termuxMode()) {
+            startTermuxServer(true);
+            return;
+        }
         if (ocBase().isEmpty()) {
             providerDialog();
             return;
@@ -417,12 +521,93 @@ public class ChatActivity extends Activity {
         checkServer(true);
     }
 
+    private void openRuntimeSetup() {
+        startActivity(new Intent(this, TermuxSetupActivity.class));
+    }
+
+    @Override
+    public void onTermuxResult(TermuxManager.Result r) {
+        handleTermuxResult(r, true);
+    }
+
+    /**
+     * If a Termux result was delivered while another screen had the callback
+     * (or while this activity was paused), clear the busy lock on resume.
+     */
+    private void syncPendingTermux() {
+        if (!termuxBusy) return;
+        TermuxManager.Result r = null;
+        String[] actions = {TermuxManager.START, TermuxManager.STOP, TermuxManager.RESTART};
+        for (String a : actions) {
+            TermuxManager.Result x = TermuxManager.last(this, a);
+            if (x != null && x.at >= termuxSentAt && (r == null || x.at > r.at)) r = x;
+        }
+        if (r != null) handleTermuxResult(r, false);
+    }
+
+    private void handleTermuxResult(TermuxManager.Result r, boolean interactive) {
+        if (TermuxManager.START.equals(r.action)
+                || TermuxManager.RESTART.equals(r.action)
+                || TermuxManager.STOP.equals(r.action)) {
+            termuxBusy = false;
+        }
+        if (TermuxManager.START.equals(r.action) || TermuxManager.RESTART.equals(r.action)) {
+            if (r.ok()) {
+                if (interactive) toast("OpenCode server started");
+                checkServer(true);
+            } else {
+                setServerState(ST_OFFLINE, firstLine(r.log()), 0);
+                if (interactive) showTermuxError(r);
+            }
+        } else if (TermuxManager.STOP.equals(r.action)) {
+            prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+            setServerState(r.ok() ? ST_STOPPED : ST_OFFLINE, firstLine(r.log()), 0);
+            if (interactive) {
+                toast(r.ok() ? "OpenCode server stopped"
+                        : "Stop failed: " + firstLine(r.log()));
+            }
+        }
+    }
+
+    private void showTermuxError(TermuxManager.Result r) {
+        new AlertDialog.Builder(this)
+                .setTitle("Termux did not start the server")
+                .setMessage(r.log())
+                .setPositiveButton("Runtime setup", (d, w) -> openRuntimeSetup())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private String firstLine(String s) {
+        if (s == null) return "";
+        for (String line : s.split("\n")) {
+            if (!line.trim().isEmpty()) return line.trim();
+        }
+        return "";
+    }
+
     private void renderServer() {
-        if (providerBadge != null) providerBadge.setText(ocActive() ? "OPENCODE" : "API");
+        if (providerBadge != null) {
+            providerBadge.setText(ocActive()
+                    ? (termuxMode() ? "TERMUX" : "OPENCODE") : "API");
+        }
         if (input != null) {
             input.setHint(ocActive() ? "Message opencode…" : "Message AI…");
         }
         if (serverStrip == null || serverStatus == null) return;
+
+        if (termuxMode() && !TermuxManager.installed(this)) {
+            serverStatus.setText("Termux is not installed");
+            serverDetail.setText("Tap START for the setup steps · nothing is bundled");
+            serverDot.setBackground(ui.pill(ui.amber, 10, 0));
+            return;
+        }
+        if (termuxMode() && !prefs.getBoolean("termux_ready", false)) {
+            serverStatus.setText("Termux runtime needs setup");
+            serverDetail.setText("Tap START to install OpenCode inside Termux");
+            serverDot.setBackground(ui.pill(ui.amber, 10, 0));
+            return;
+        }
         if (ocBase().isEmpty()) {
             serverState = ST_UNCONFIGURED;
             serverStatus.setText("OpenCode server not configured");
@@ -432,17 +617,19 @@ public class ChatActivity extends Activity {
         }
         switch (serverState) {
             case ST_ONLINE:
-                serverStatus.setText(ocActive() ? "ONLINE · OpenCode server" : "ONLINE · integration stopped");
+                serverStatus.setText(ocActive()
+                        ? (termuxMode() ? "ONLINE · Termux runtime" : "ONLINE · OpenCode server")
+                        : "ONLINE · integration stopped");
                 serverDetail.setText(serverInfo + (serverMs > 0 ? " · " + serverMs + " ms" : ""));
                 serverDot.setBackground(ui.pill(ui.green, 10, 0));
                 break;
             case ST_CHECKING:
-                serverStatus.setText("Checking server…");
+                serverStatus.setText(termuxBusy ? "Starting Termux runtime…" : "Checking server…");
                 serverDetail.setText(serverInfo);
                 serverDot.setBackground(ui.pill(ui.amber, 10, 0));
                 break;
             case ST_OFFLINE:
-                serverStatus.setText("OFFLINE · OpenCode server");
+                serverStatus.setText("OFFLINE · " + (termuxMode() ? "Termux runtime" : "OpenCode server"));
                 serverDetail.setText(serverInfo);
                 serverDot.setBackground(ui.pill(ui.red, 10, 0));
                 break;
@@ -452,8 +639,10 @@ public class ChatActivity extends Activity {
                 serverDot.setBackground(ui.pill(MUTED, 10, 0));
                 break;
             default:
-                serverStatus.setText("OpenCode server");
-                serverDetail.setText("Tap START to connect");
+                serverStatus.setText(termuxMode() ? "Termux runtime" : "OpenCode server");
+                serverDetail.setText(termuxMode()
+                        ? "127.0.0.1:" + termuxPort() + " · tap START"
+                        : "Tap START to connect");
                 serverDot.setBackground(ui.pill(MUTED, 10, 0));
                 break;
         }
@@ -475,17 +664,40 @@ public class ChatActivity extends Activity {
     private void showServerInfo() {
         String base = ocBase();
         StringBuilder sb = new StringBuilder();
+        if (termuxMode()) {
+            sb.append("Runtime: Termux (background, this phone)\n");
+            sb.append("Termux: ")
+                    .append(TermuxManager.installed(this)
+                            ? TermuxManager.versionName(this) : "not installed").append('\n');
+            sb.append("Permission: ")
+                    .append(TermuxManager.permissionGranted(this) ? "granted" : "not granted")
+                    .append('\n');
+            sb.append("Setup: ")
+                    .append(prefs.getBoolean("termux_ready", false) ? "ready" : "incomplete")
+                    .append('\n');
+        } else if (!base.isEmpty()) {
+            sb.append("Runtime: remote OpenCode server\n");
+        }
         sb.append("URL: ").append(base.isEmpty() ? "not configured" : base).append('\n');
         sb.append("State: ").append(serverState.toUpperCase(Locale.US)).append('\n');
         if (!serverInfo.isEmpty()) sb.append("Detail: ").append(serverInfo).append('\n');
         if (serverMs > 0) sb.append("Latency: ").append(serverMs).append(" ms\n");
-        sb.append('\n').append("START connects and health-checks the server.\n")
-                .append("STOP disconnects and falls back to the API endpoint.\n")
-                .append("RESTART clears the OpenCode session and reconnects.");
+        sb.append('\n').append(termuxMode()
+                ? "START starts the managed opencode serve process in Termux and health-checks it.\n"
+                + "STOP stops only that managed process.\n"
+                + "RESTART replaces it and reconnects."
+                : "START connects and health-checks the server.\n"
+                + "STOP disconnects and falls back to the API endpoint.\n"
+                + "RESTART clears the OpenCode session and reconnects.");
         new AlertDialog.Builder(this)
-                .setTitle("OpenCode server")
+                .setTitle(termuxMode() ? "Termux runtime" : "OpenCode server")
                 .setMessage(sb.toString())
-                .setPositiveButton("Configure", (d, w) -> providerDialog())
+                .setPositiveButton(termuxMode() ? "Runtime setup" : "Configure",
+                        (d, w) -> {
+                            if (termuxMode()) openRuntimeSetup();
+                            else providerDialog();
+                        })
+                .setNeutralButton("AI settings", (d, w) -> providerDialog())
                 .setNegativeButton("Close", null)
                 .show();
     }
@@ -558,7 +770,17 @@ public class ChatActivity extends Activity {
         return u.isEmpty() ? MODELS_URL : u;
     }
 
+    private boolean termuxMode() {
+        return prefs.getBoolean("oc_termux", false);
+    }
+
+    private String termuxPort() {
+        String p = prefs.getString("oc_port", "4096").trim();
+        return p.isEmpty() ? "4096" : p;
+    }
+
     private String ocBase() {
+        if (termuxMode()) return "http://127.0.0.1:" + termuxPort();
         String u = prefs.getString("oc_url", "").trim();
         if (u.isEmpty()) return "";
         if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
@@ -1143,24 +1365,48 @@ public class ChatActivity extends Activity {
                     lastError = e;
                 }
             }
+            String doc = "";
+            if (best != null && best.ok()) {
+                // Inspect the real OpenAPI docs endpoint; never required for ONLINE.
+                int code = GitHub.codeBasic(base + "/doc", user, pass);
+                if (code == 404) code = GitHub.codeBasic(base + "/openapi.json", user, pass);
+                if (code > 0) doc = " · OpenAPI " + code;
+            }
             final long ms = System.currentTimeMillis() - started;
             final GitHub.Resp result = best;
             final Exception error = lastError;
+            final String docInfo = doc;
             runOnUiThread(() -> {
                 if (result != null && result.ok()) {
-                    setServerState(ST_ONLINE, base, ms);
+                    setServerState(ST_ONLINE, base + docInfo, ms);
                     if (announce) toast("OpenCode server ONLINE");
                     refreshModels(false);
                 } else if (result != null) {
                     setServerState(ST_OFFLINE, base + " · " + httpError(result), ms);
                     if (announce) toast("Server OFFLINE · " + httpError(result));
+                    maybeRecoverTermux();
                 } else {
                     String msg = error == null ? "Cannot reach server" : error.getMessage();
                     setServerState(ST_OFFLINE, base + " · " + msg, ms);
                     if (announce) toast("OFFLINE · " + msg);
+                    maybeRecoverTermux();
                 }
             });
         });
+    }
+
+    /**
+     * If Termux is ready and the runtime is not running yet, start it once per
+     * screen instance instead of leaving a dead OFFLINE state after a reboot.
+     */
+    private void maybeRecoverTermux() {
+        if (!termuxMode() || autoStartTried || termuxBusy) return;
+        if (!prefs.getBoolean("oc_enabled", true)) return;
+        if (!prefs.getBoolean("termux_ready", false)) return;
+        if (!TermuxManager.installed(this) || !TermuxManager.permissionGranted(this)) return;
+        autoStartTried = true;
+        setServerState(ST_CHECKING, "Server was not running · starting Termux runtime…", 0);
+        startTermuxServer(false);
     }
 
     private String hostOf(String url) {
@@ -1339,11 +1585,25 @@ public class ChatActivity extends Activity {
         EditText model = field("Model id", storedModel(), false);
         box.addView(model);
 
-        box.addView(section("OpenCode server (PC / LAN)"));
-        box.addView(hint("Real `opencode serve` over HTTP. The Android APK cannot run "
-                + "the Node CLI itself, so the app connects to your server."));
+        box.addView(section("OpenCode runtime"));
+        Spinner mode = new Spinner(this);
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Termux on this phone (background)",
+                        "Remote server (PC / LAN)"});
+        mode.setAdapter(modeAdapter);
+        mode.setSelection(termuxMode() ? 0 : 1);
+        box.addView(mode);
+        box.addView(hint(termuxMode()
+                ? "OpenCode runs inside Termux on this phone; Anti Gem starts and stops it."
+                : "Anti Gem connects to an `opencode serve` instance over HTTP."));
 
-        EditText ocUrl = field("http://192.168.1.5:4096", prefs.getString("oc_url", ""), false);
+        EditText port = field("Termux port (1024–65535)", termuxPort(), false);
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        box.addView(port);
+
+        EditText ocUrl = field("Remote server URL (remote mode)",
+                prefs.getString("oc_remote_url", ""), false);
         ocUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(ocUrl);
 
@@ -1351,8 +1611,13 @@ public class ChatActivity extends Activity {
                 prefs.getString("oc_user", "opencode"), false);
         box.addView(ocUser);
 
-        EditText ocPass = field("Server password", Secret.get(this, prefs, "oc_pass"), true);
+        EditText ocPass = field("Server password (optional)",
+                Secret.get(this, prefs, "oc_pass"), true);
         box.addView(ocPass);
+
+        TextView setup = text("Runtime setup, permissions and server log ›", 12, ACCENT, true);
+        setup.setPadding(0, dp(12), 0, dp(2));
+        box.addView(setup);
 
         TextView reset = text("↻ Reset server session", 11, ACCENT, true);
         reset.setPadding(0, dp(8), 0, dp(2));
@@ -1362,11 +1627,9 @@ public class ChatActivity extends Activity {
         });
         box.addView(reset);
 
-        TextView help = text("Start it with:\nOPENCODE_SERVER_PASSWORD=pass opencode serve "
-                + "--hostname 0.0.0.0 --port 4096\n"
-                + "Leave the URL empty to use the API above.", 11, MUTED, false);
-        help.setPadding(0, dp(8), 0, dp(4));
-        box.addView(help);
+        box.addView(hint("Termux mode never uses a terminal UI: Anti Gem sends fixed "
+                + "RUN_COMMAND scripts and shows their real output here and in runtime setup. "
+                + "Leave Termux mode off to use the API above."));
 
         ScrollView sc = new ScrollView(this);
         sc.addView(box);
@@ -1378,13 +1641,17 @@ public class ChatActivity extends Activity {
                 .setPositiveButton("Save", null)
                 .setNeutralButton("Save + load models", null)
                 .create();
+        setup.setOnClickListener(v -> {
+            dialog.dismiss();
+            openRuntimeSetup();
+        });
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                saveProvider(url, key, model, ocUrl, ocUser, ocPass, false);
+                saveProvider(url, key, model, mode, port, ocUrl, ocUser, ocPass, false);
                 dialog.dismiss();
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                saveProvider(url, key, model, ocUrl, ocUser, ocPass, true);
+                saveProvider(url, key, model, mode, port, ocUrl, ocUser, ocPass, true);
                 dialog.dismiss();
             });
         });
@@ -1442,50 +1709,75 @@ public class ChatActivity extends Activity {
     }
 
     private void saveProvider(EditText url, EditText key, EditText model,
-                              EditText ocUrl, EditText ocUser, EditText ocPass,
+                              Spinner mode, EditText port, EditText ocUrl,
+                              EditText ocUser, EditText ocPass,
                               boolean loadModels) {
+        boolean oldTermux = prefs.getBoolean("oc_termux", false);
+        boolean newTermux = mode.getSelectedItemPosition() == 0;
+        String oldPort = prefs.getString("oc_port", "4096");
+        String portText = port.getText().toString().trim();
+        int portNumber;
+        try {
+            portNumber = Integer.parseInt(portText.isEmpty() ? "4096" : portText);
+        } catch (Exception e) {
+            portNumber = 0;
+        }
+        if (portNumber < 1024 || portNumber > 65535) {
+            toast("Port must be 1024–65535 · kept " + oldPort);
+            portNumber = 4096;
+        }
+        String newPort = String.valueOf(portNumber);
+
         String oldOc = prefs.getString("oc_url", "");
-        String newOc = ocUrl.getText().toString().trim();
+        String remoteUrl = ocUrl.getText().toString().trim();
+        String newOc = newTermux ? "http://127.0.0.1:" + newPort : remoteUrl;
         String oldAiUrl = prefs.getString("ai_url", MODELS_URL);
         String newAiUrl = url.getText().toString().trim();
         String newModel = model.getText().toString().trim();
 
-        boolean oldOcActive = !oldOc.trim().isEmpty();
-        boolean newOcActive = !newOc.isEmpty();
-        String oldBackendModel = oldOcActive
-                ? prefs.getString("oc_model", "") : prefs.getString("ai_model", "");
-        if (oldOcActive != newOcActive && newModel.equals(oldBackendModel)) {
-            newModel = ""; // do not carry a model id across backends
+        if (oldTermux != newTermux || (newTermux && !newPort.equals(oldPort))
+                || !newOc.equals(oldOc)) {
+            newModel = ""; // a model id from another backend/port is not valid
         }
 
         SharedPreferences.Editor e = prefs.edit()
                 .putString("ai_url", newAiUrl)
                 .putString("oc_url", newOc)
-                .putString("oc_user", ocUser.getText().toString().trim());
-        if (newOcActive) e.putBoolean("oc_enabled", true);
+                .putString("oc_remote_url", remoteUrl)
+                .putString("oc_port", newPort)
+                .putString("oc_user", ocUser.getText().toString().trim())
+                .putBoolean("oc_termux", newTermux)
+                .putBoolean("oc_enabled", true);
         if (!newAiUrl.equals(oldAiUrl)) {
             e.remove("ai_models");
         }
-        if (!newOc.equals(oldOc)) {
-            e.remove("oc_session_id").remove("oc_models");
+        if (oldTermux != newTermux || (newTermux && !newPort.equals(oldPort))
+                || !newOc.equals(oldOc)) {
+            e.remove("oc_session_id").remove("oc_models").remove("oc_model");
         }
-        if (newOcActive) e.putString("oc_model", newModel);
-        else e.putString("ai_model", newModel);
+        if (!newTermux && newOc.isEmpty()) e.putString("ai_model", newModel);
+        else e.putString("oc_model", newModel);
         e.apply();
         Secret.put(this, prefs, "ai_key", key.getText().toString().trim());
         Secret.put(this, prefs, "oc_pass", ocPass.getText().toString().trim());
 
-        if (newOc.isEmpty()) {
+        if (newTermux) {
+            setServerState(ST_CHECKING, "Termux runtime on 127.0.0.1:" + newPort, 0);
+        } else if (newOc.isEmpty()) {
             setServerState(ST_UNCONFIGURED, "", 0);
         } else {
             setServerState(ST_CHECKING, newOc, 0);
-            if (!newOc.equals(oldOc)) checkServer(false);
+            checkServer(false);
         }
         setModelChoices(newModel);
-        toast(newOc.isEmpty()
-                ? "Saved · API mode"
-                : "Saved · OpenCode " + (loadModels ? "models loading…" : "configured"));
-        if (loadModels) refreshModels(true);
+        toast(newTermux
+                ? "Saved · Termux runtime"
+                : newOc.isEmpty() ? "Saved · API mode" : "Saved · remote OpenCode");
+
+        if (loadModels) {
+            if (newTermux) startTermuxServer(false);
+            else refreshModels(true);
+        }
     }
 
     private TextView section(String label) {

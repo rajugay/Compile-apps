@@ -70,6 +70,33 @@ final class GitHub {
         return requestUrlAuth(url, method, auth, jsonBody, "application/json", false);
     }
 
+    /**
+     * Fetches only the HTTP status for a URL (used for the OpenAPI docs probe)
+     * without downloading a potentially huge swagger page.
+     */
+    static int codeBasic(String urlString, String user, String password) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(urlString).openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(6000);
+            c.setUseCaches(false);
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("User-Agent", "compile-apps-build-agent");
+            if (password != null && !password.isEmpty()) {
+                String credentials = user + ":" + password;
+                c.setRequestProperty("Authorization", "Basic " + Base64.encodeToString(
+                        credentials.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
+            }
+            return c.getResponseCode();
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     /** Receives partial text while an SSE response is still streaming. */
     interface Delta {
         void onText(String fullSoFar);

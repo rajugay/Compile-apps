@@ -5,6 +5,13 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- Granted by the user in Android Settings; lets Anti Gem run its fixed
+         setup/server scripts in Termux. Termux must also allow external apps. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -40,6 +47,16 @@
             android:exported="false"
             android:label="AI"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
+            android:name=".TermuxSetupActivity"
+            android:exported="false"
+            android:label="OpenCode runtime"
+            android:windowSoftInputMode="adjustResize" />
+
+        <receiver
+            android:name=".TermuxResultReceiver"
+            android:exported="false" />
 
         <provider
             android:name=".ApkProvider"
