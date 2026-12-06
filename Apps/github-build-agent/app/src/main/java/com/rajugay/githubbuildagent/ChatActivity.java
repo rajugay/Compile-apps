@@ -109,7 +109,7 @@ public class ChatActivity extends Activity {
         root.setFocusableInTouchMode(true);
         root.requestFocus();
         input.clearFocus();
-        ui.hideNavWithKeyboard(root, navBar, () -> scrollToBottom(true));
+        input.setShowSoftInputOnFocus(false);
 
         loadSessions();
         renderCurrent();
@@ -395,6 +395,14 @@ public class ChatActivity extends Activity {
         input.setPadding(dp(12), dp(8), dp(12), dp(8));
         input.setMaxLines(4);
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        input.setOnClickListener(v -> {
+            input.setShowSoftInputOnFocus(true);
+            input.requestFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(input, 0);
+        });
         input.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
                 send();

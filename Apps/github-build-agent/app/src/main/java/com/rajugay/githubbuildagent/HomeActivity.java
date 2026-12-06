@@ -38,6 +38,7 @@ public class HomeActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout content;
     private ScrollView scroll;
+    private String lastSignature = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,6 +56,14 @@ public class HomeActivity extends Activity {
             recreate();
             return;
         }
+        renderIfChanged();
+    }
+
+    private void renderIfChanged() {
+        String sig = prefs.getString("token", "") + "|" + prefs.getString("login", "")
+                + "|" + prefs.getString("builds", "") + "|" + prefs.getString("oc_url", "");
+        if (sig.equals(lastSignature)) return;
+        lastSignature = sig;
         render();
     }
 
