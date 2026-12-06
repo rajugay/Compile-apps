@@ -109,6 +109,8 @@ public class MainActivity extends Activity {
 
         if (!token.isEmpty()) {
             log("Found saved login" + (login.isEmpty() ? "" : " (" + login + ")") + ".");
+            // A saved login goes straight to the GitHub screen; Builder is one tap away.
+            main.post(() -> startActivity(new Intent(this, GitHubActivity.class)));
             runAsync(this::resumeSetup);
         } else {
             log("1) Login with a GitHub token  (or with an OAuth Client ID).");
@@ -127,7 +129,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xfff5f6f8);
 
         TextView title = new TextView(this);
-        title.setText("GitHub Build Agent");
+        title.setText("GitHub + Build");
         title.setTextSize(22);
         title.setTextColor(0xff111827);
         root.addView(title);
