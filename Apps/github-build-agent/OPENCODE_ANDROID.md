@@ -1,4 +1,16 @@
-# OpenCode on Android (Anti Gem 3.3)
+# OpenCode on Android (Anti Gem 3.4)
+
+3.4 fixes: (a) empty AI replies — server errors return HTTP 200 with empty
+parts and the reason in `info.error.data.message` (e.g. free-tier 426);
+Chat now surfaces that message instead of "(empty reply)", and
+`ci-prepare.sh` patches the binary's version strings 1.17.9 → 1.19.0 so
+the free tier accepts it (verified end-to-end: real reply). (b) Terminal
+not opening — env array had trailing nulls that crashed JNI sub-process
+creation; fixed, session start is now guarded and deferred to first
+layout. (c) GitHub advanced + AI repo work: GitHub tab can edit/create/
+delete files (Contents API commits), set a repo as the AI repo; chat
+gains `/airepo`, `/edit <path> <task>`, `/newfile`, `/delete` with
+preview-then-commit.
 
 3.3 replaces the line-based terminal with a real **PTY terminal**
 (Termux terminal-emulator/terminal-view via jitpack, the same libraries

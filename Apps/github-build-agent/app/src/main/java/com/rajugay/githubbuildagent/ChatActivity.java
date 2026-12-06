@@ -1459,52 +1459,112 @@ public class ChatActivity extends Activity
     private void sendOpenCode(final String text, final Bubble bubble) {
         exec.execute(() -> {
             try {
-                String base = ocBase();
-                String user = ocUser();
-                String pass = ocPass();
-
-                JSONObject body = new JSONObject();
-                JSONArray parts = new JSONArray();
-                parts.put(new JSONObject().put("type", "text").put("text", text));
-                body.put("parts", parts);
-
-                String chosen = requestModel();
-                if (!chosen.isEmpty() && chosen.contains("/")) {
-                    int slash = chosen.indexOf('/');
-                    JSONObject model = new JSONObject();
-                    model.put("providerID", chosen.substring(0, slash));
-                    model.put("modelID", chosen.substring(slash + 1));
-                    body.put("model", model);
+                // With an AI GitHub repo selected, tell the model which repo
+                // the user means; file contents are fetched explicitly by
+                // /edit and /newfile, the server itself has no repo access.
+                String modelText = text;
+                String repo = prefs.getString("ai_repo", "").trim();
+                if (!repo.isEmpty() && !text.startsWith("/")) {
+                    modelText = "[GitHub context: repository " + repo
+                            + " (branch " + aiBranch() + "). The user asks about it.]\n\n"
+                            + text;
                 }
-
-                String session = prefs.getString("oc_session_id", "");
-                GitHub.Resp r = null;
-
-                if (!session.isEmpty()) {
-                    r = GitHub.absoluteBasic(base + "/session/" + session + "/message",
-                            "POST", user, pass, body.toString());
-                }
-                if (session.isEmpty() || r == null || r.code == 404) {
-                    GitHub.Resp s = GitHub.absoluteBasic(base + "/session", "POST",
-                            user, pass, "{\"title\":\"Phone chat\"}");
-                    if (!s.ok()) throw new RuntimeException(httpError(s));
-                    session = GitHub.str(new JSONObject(s.body), "id");
-                    prefs.edit().putString("oc_session_id", session).apply();
-                    r = GitHub.absoluteBasic(base + "/session/" + session + "/message",
-                            "POST", user, pass, body.toString());
-                }
-                if (r == null || !r.ok()) {
-                    throw new RuntimeException(httpError(r));
-                }
-
-                String reply = extractParts(r.body);
-                if (reply.isEmpty()) reply = "(empty reply)";
-                finishReply(bubble, reply);
+                finishReply(bubble, ocMessageSync(modelText));
             } catch (Exception e) {
                 final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 failReply(bubble, "OpenCode server error: " + msg);
             }
         });
+    }
+
+    /**
+     * Synchronous OpenCode message round-trip (background thread only).
+     * Surfaces the server's real error: failures come back as HTTP 200 with
+     * an empty parts list and the reason in info.error.data.message (e.g.
+     * the free-tier "1.18.0 or newer" 426) — showing "(empty reply)" hid it.
+     */
+    private String ocMessageSync(String text) throws Exception {
+        String base = ocBase();
+        String user = ocUser();
+        String pass = ocPass();
+
+        JSONObject body = new JSONObject();
+        JSONArray parts = new JSONArray();
+        parts.put(new JSONObject().put("type", "text").put("text", text));
+        body.put("parts", parts);
+
+        String chosen = requestModel();
+        if (!chosen.isEmpty() && chosen.contains("/")) {
+            int slash = chosen.indexOf('/');
+            JSONObject model = new JSONObject();
+            model.put("providerID", chosen.substring(0, slash));
+            model.put("modelID", chosen.substring(slash + 1));
+            body.put("model", model);
+        }
+
+        String session = prefs.getString("oc_session_id", "");
+        GitHub.Resp r = null;
+
+        if (!session.isEmpty()) {
+            r = GitHub.absoluteBasic(base + "/session/" + session + "/message",
+                    "POST", user, pass, body.toString());
+        }
+        if (session.isEmpty() || r == null || r.code == 404) {
+            GitHub.Resp s = GitHub.absoluteBasic(base + "/session", "POST",
+                    user, pass, "{\"title\":\"Phone chat\"}");
+            if (!s.ok()) throw new RuntimeException(httpError(s));
+            session = GitHub.str(new JSONObject(s.body), "id");
+            prefs.edit().putString("oc_session_id", session).apply();
+            r = GitHub.absoluteBasic(base + "/session/" + session + "/message",
+                    "POST", user, pass, body.toString());
+        }
+        if (r == null || !r.ok()) {
+            throw new RuntimeException(httpError(r));
+        }
+
+        String reply = extractParts(r.body);
+        if (reply.isEmpty()) {
+            String err = opencodeErrorMessage(r.body);
+            if (!err.isEmpty()) throw new RuntimeException(err + errorHint(r.body));
+            throw new RuntimeException(
+                    "The model returned no text. Try another model, or check the provider key in AI settings.");
+        }
+        return reply;
+    }
+
+    /** Extracts info.error.data.message (or a top-level error) from a response. */
+    private String opencodeErrorMessage(String body) {
+        try {
+            JSONObject o = new JSONObject(body);
+            JSONObject info = o.optJSONObject("info");
+            JSONObject err = info != null ? info.optJSONObject("error")
+                    : o.optJSONObject("error");
+            if (err != null) {
+                JSONObject data = err.optJSONObject("data");
+                String m = data != null ? GitHub.str(data, "message") : "";
+                if (m.isEmpty()) m = GitHub.str(err, "message");
+                if (m.isEmpty()) m = GitHub.str(err, "name");
+                if (!m.isEmpty()) return m;
+            }
+            Object e = o.opt("error");
+            if (e instanceof String && !((String) e).isEmpty()) return (String) e;
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private String errorHint(String body) {
+        if (body.contains("1.18.0 or newer") || body.contains("\"statusCode\":426")
+                || body.contains("UpgradeRequired")) {
+            return " (This model is on OpenCode's free tier, which needs a recent "
+                    + "client or an API key — add a provider key in AI settings, "
+                    + "or pick a GitHub Models model.)";
+        }
+        return "";
+    }
+
+    private String aiBranch() {
+        String b = prefs.getString("ai_branch", "").trim();
+        return b.isEmpty() ? "main" : b;
     }
 
     private void finishReply(final Bubble bubble, final String reply) {
@@ -1680,7 +1740,41 @@ public class ChatActivity extends Activity
                     + "/repo <name> [public]  create a repository\n"
                     + "/repos                  list latest repositories\n"
                     + "/runs <owner/repo>      recent workflow runs\n"
+                    + "/airepo                 pick the repo the AI works on\n"
+                    + "/airepo owner/name      set it directly (/airepo off clears)\n"
+                    + "/edit <path> <task>     AI edits a file, preview, then commit\n"
+                    + "/newfile <path> <task>  AI writes a new file, preview, commit\n"
+                    + "/delete <path>          delete a file from the AI repo\n"
                     + "/help                   show this", false, true);
+            return;
+        }
+        if (lower.equals("/airepo") || lower.startsWith("/airepo ")) {
+            String arg = cmd.trim().length() > 7 ? cmd.trim().substring(7).trim() : "";
+            aiRepoCommand(arg);
+            return;
+        }
+        if (lower.startsWith("/edit ")) {
+            String rest = cmd.trim().substring(6).trim();
+            int sp = rest.indexOf(' ');
+            if (sp < 1) {
+                addBubble("Assistant", "Usage: /edit <path> <what to change>", false, true);
+                return;
+            }
+            aiEditFile(rest.substring(0, sp), rest.substring(sp + 1).trim(), false);
+            return;
+        }
+        if (lower.startsWith("/newfile ")) {
+            String rest = cmd.trim().substring(9).trim();
+            int sp = rest.indexOf(' ');
+            if (sp < 1) {
+                addBubble("Assistant", "Usage: /newfile <path> <what to write>", false, true);
+                return;
+            }
+            aiEditFile(rest.substring(0, sp), rest.substring(sp + 1).trim(), true);
+            return;
+        }
+        if (lower.startsWith("/delete ")) {
+            aiDeleteFile(cmd.trim().substring(8).trim());
             return;
         }
         if (lower.startsWith("/repo ")) {
@@ -1703,6 +1797,252 @@ public class ChatActivity extends Activity
             return;
         }
         addBubble("Assistant", "Unknown command. Try /help", false, true);
+    }
+
+    /* ------------------------------------------- AI GitHub repo context */
+
+    private void aiRepoCommand(String arg) {
+        if ("off".equalsIgnoreCase(arg)) {
+            prefs.edit().remove("ai_repo").remove("ai_branch").apply();
+            addBubble("Assistant", "AI repo cleared. Normal chat has no repo context now.",
+                    false, true);
+            return;
+        }
+        if (!arg.isEmpty()) {
+            if (!arg.contains("/")) {
+                addBubble("Assistant", "Usage: /airepo owner/name", false, true);
+                return;
+            }
+            setAiRepo(arg, "");
+            return;
+        }
+        if (token.isEmpty()) {
+            addBubble("Assistant", "Sign in to GitHub first, then /airepo shows your repos.",
+                    false, true);
+            return;
+        }
+        Bubble busy = addBubble("Assistant", "Loading your repositories…", false, false);
+        exec.execute(() -> {
+            try {
+                GitHub.Resp r = GitHub.request("GET",
+                        "/user/repos?per_page=100&sort=updated", token, null);
+                if (!r.ok()) throw new RuntimeException(httpError(r));
+                JSONArray arr = new JSONArray(r.body);
+                List<String> names = new ArrayList<>();
+                List<String> branches = new ArrayList<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    names.add(GitHub.str(o, "full_name"));
+                    String b = GitHub.str(o, "default_branch");
+                    branches.add(b.isEmpty() ? "main" : b);
+                }
+                runOnUiThread(() -> {
+                    busy.setMarkdown("Pick a repo for the AI (or type /airepo owner/name):");
+                    if (names.isEmpty()) return;
+                    String[] items = names.toArray(new String[0]);
+                    new AlertDialog.Builder(this)
+                            .setTitle("AI repo")
+                            .setItems(items, (d, w) -> setAiRepo(items[w], branches.get(w)))
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> busy.setError(
+                        "Could not load repos: " + e.getMessage(), this::retryLast));
+            }
+        });
+    }
+
+    private void setAiRepo(String repo, String branch) {
+        String br = branch;
+        if (br.isEmpty() && !token.isEmpty()) {
+            final String repoFinal = repo;
+            exec.execute(() -> {
+                String fetched = "main";
+                try {
+                    GitHub.Resp r = GitHub.request("GET", "/repos/" + repoFinal, token, null);
+                    if (r.ok()) {
+                        String b = GitHub.str(new JSONObject(r.body), "default_branch");
+                        if (!b.isEmpty()) fetched = b;
+                    }
+                } catch (Exception ignored) {}
+                final String use = fetched;
+                runOnUiThread(() -> setAiRepo(repoFinal, use));
+            });
+            return;
+        }
+        prefs.edit().putString("ai_repo", repo)
+                .putString("ai_branch", br.isEmpty() ? "main" : br).apply();
+        addBubble("Assistant", "AI repo set: **" + repo + "** (branch "
+                + (br.isEmpty() ? "main" : br) + ").\n"
+                + "Now: `/edit <path> <task>`, `/newfile <path> <task>`, `/delete <path>`.",
+                false, true);
+    }
+
+    /**
+     * AI edits (or creates) a file in the selected repo: fetch current
+     * content, ask the bundled model for the complete new content, show a
+     * preview, and only commit after the user confirms.
+     */
+    private void aiEditFile(final String path, final String instruction, final boolean isNew) {
+        String repo = prefs.getString("ai_repo", "").trim();
+        if (repo.isEmpty()) {
+            addBubble("Assistant", "No AI repo selected. Use /airepo first "
+                    + "(or GitHub tab → repo → Set AI repo).", false, true);
+            return;
+        }
+        if (token.isEmpty()) {
+            addBubble("Assistant", "GitHub sign-in required for /edit.", false, true);
+            return;
+        }
+        if (!ocActive()) {
+            addBubble("Assistant", "OpenCode runtime is off. Tap START in the AI tab first.",
+                    false, true);
+            return;
+        }
+        Bubble busy = addBubble("Assistant",
+                (isNew ? "Writing new file " : "Editing ") + path + " with AI…", false, false);
+        exec.execute(() -> {
+            try {
+                String sha = "";
+                String current = "";
+                if (!isNew) {
+                    GitHub.Resp gr = GitHub.request("GET",
+                            GitHub.contentsApi(repo, path) + "?ref=" + aiBranch(), token, null);
+                    if (!gr.ok()) throw new RuntimeException("GitHub: " + httpError(gr));
+                    JSONObject o = new JSONObject(gr.body);
+                    sha = GitHub.str(o, "sha");
+                    String b64 = GitHub.str(o, "content").replaceAll("\\s", "");
+                    if (!b64.isEmpty()) {
+                        current = new String(android.util.Base64.decode(b64,
+                                android.util.Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8);
+                    }
+                }
+                String prompt = isNew
+                        ? "Write the complete content of a NEW file `" + path
+                            + "` for GitHub repo `" + repo + "`.\nRequirement: " + instruction
+                            + "\nReturn ONLY the file content. No explanation, no markdown fences."
+                        : "Edit the file `" + path + "` in GitHub repo `" + repo
+                            + "` (branch " + aiBranch() + ").\nInstruction: " + instruction
+                            + "\nReturn ONLY the complete updated file content. "
+                            + "No explanation, no markdown fences.\n\nCurrent content:\n" + current;
+                String reply = ocMessageSync(prompt);
+                final String newContent = stripFences(reply.trim());
+                final String useSha = sha;
+                runOnUiThread(() -> {
+                    busy.setMarkdown("Review the AI result, then tap Commit:");
+                    showCommitPreview(repo, path, newContent, useSha, instruction, isNew);
+                });
+            } catch (Exception e) {
+                final String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                runOnUiThread(() -> busy.setError(
+                        (isNew ? "AI create failed: " : "AI edit failed: ") + msg,
+                        this::retryLast));
+            }
+        });
+    }
+
+    private void showCommitPreview(final String repo, final String path,
+                                   final String newContent, final String sha,
+                                   final String instruction, final boolean isNew) {
+        TextView preview = new TextView(this);
+        preview.setText(newContent);
+        preview.setTextSize(11);
+        preview.setTypeface(android.graphics.Typeface.MONOSPACE);
+        preview.setTextIsSelectable(true);
+        int p = dp(12);
+        preview.setPadding(p, p, p, p);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(preview);
+        String message = (isNew ? "Add " : "AI edit ") + path + ": "
+                + (instruction.length() > 60 ? instruction.substring(0, 60) + "…" : instruction);
+        new AlertDialog.Builder(this)
+                .setTitle((isNew ? "New file: " : "Edit: ") + path)
+                .setMessage("Repo: " + repo + " · branch " + aiBranch()
+                        + "\nCommit message: " + message)
+                .setView(sc)
+                .setPositiveButton("Commit", (d, w) -> commitFile(
+                        repo, path, newContent, sha, message))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void commitFile(final String repo, final String path, final String content,
+                            final String sha, final String message) {
+        Bubble busy = addBubble("Assistant", "Committing " + path + "…", false, false);
+        exec.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("message", message);
+                body.put("content", GitHub.b64Text(content));
+                body.put("branch", aiBranch());
+                if (sha != null && !sha.isEmpty()) body.put("sha", sha);
+                GitHub.Resp r = GitHub.request("PUT",
+                        GitHub.contentsApi(repo, path), token, body.toString());
+                if (!r.ok()) throw new RuntimeException(httpError(r));
+                String url = "";
+                try {
+                    JSONObject c = new JSONObject(r.body).optJSONObject("commit");
+                    if (c != null) url = GitHub.str(c, "html_url");
+                } catch (Exception ignored) {}
+                final String useUrl = url;
+                runOnUiThread(() -> busy.setMarkdown("✅ Committed **" + path + "** to "
+                        + repo + "@" + aiBranch() + (useUrl.isEmpty() ? "" : "\n" + useUrl)));
+            } catch (Exception e) {
+                runOnUiThread(() -> busy.setError(
+                        "Commit failed: " + e.getMessage(), this::retryLast));
+            }
+        });
+    }
+
+    private void aiDeleteFile(final String path) {
+        String repo = prefs.getString("ai_repo", "").trim();
+        if (repo.isEmpty() || path.isEmpty()) {
+            addBubble("Assistant", "Usage: /delete <path> — set an AI repo first (/airepo).",
+                    false, true);
+            return;
+        }
+        if (token.isEmpty()) {
+            addBubble("Assistant", "GitHub sign-in required for /delete.", false, true);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Delete file?")
+                .setMessage("Delete `" + path + "` from " + repo + "@" + aiBranch()
+                        + "? This is a GitHub commit and cannot be undone from here.")
+                .setPositiveButton("Delete", (d, w) -> exec.execute(() -> {
+                    Bubble busy = addBubble("Assistant", "Deleting " + path + "…", false, false);
+                    try {
+                        GitHub.Resp gr = GitHub.request("GET",
+                                GitHub.contentsApi(repo, path) + "?ref=" + aiBranch(), token, null);
+                        if (!gr.ok()) throw new RuntimeException(httpError(gr));
+                        String sha = GitHub.str(new JSONObject(gr.body), "sha");
+                        JSONObject body = new JSONObject();
+                        body.put("message", "Delete " + path + " via AntiGem");
+                        body.put("sha", sha);
+                        body.put("branch", aiBranch());
+                        GitHub.Resp r = GitHub.request("DELETE",
+                                GitHub.contentsApi(repo, path), token, body.toString());
+                        if (!r.ok()) throw new RuntimeException(httpError(r));
+                        runOnUiThread(() -> busy.setMarkdown(
+                                "🗑 Deleted **" + path + "** from " + repo + "."));
+                    } catch (Exception e) {
+                        runOnUiThread(() -> busy.setError(
+                                "Delete failed: " + e.getMessage(), this::retryLast));
+                    }
+                }))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static String stripFences(String s) {
+        if (s.startsWith("```")) {
+            int nl = s.indexOf('\n');
+            if (nl >= 0) s = s.substring(nl + 1);
+            if (s.endsWith("```")) s = s.substring(0, s.length() - 3).trim();
+        }
+        return s;
     }
 
     private void newRepoPrompt() {

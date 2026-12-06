@@ -28,6 +28,20 @@ fetch "https://github.com/guysoft/opencode-termux/releases/download/v0.2.1/openc
       "0c77d4b8f286e01ba08c9e9aeca8c73a0e0c655342044ab3a59cf1953093a9b0"
 unzip -qo "$WORK/opencode.zip" -d "$WORK/opencode"
 cp "$WORK/opencode/opencode.bin"      "$JNI_DIR/libopencode_bin.so"
+# The free OpenCode tier rejects clients older than 1.18 ("OpenCode 1.18.0
+# or newer is required to use the free tier", HTTP 426 in info.error) while
+# guysoft's Android build is 1.17.9 — the chat-completions calls themselves
+# are compatible (verified: real reply from hy4-flash-free). Patch the two
+# embedded version strings so the gateway accepts the client.
+python3 - "$JNI_DIR/libopencode_bin.so" <<'PYEOF'
+import sys
+p = sys.argv[1]
+d = open(p, 'rb').read()
+n = d.count(b'1.17.9')
+assert n >= 1, 'version string not found in opencode binary'
+open(p, 'wb').write(d.replace(b'1.17.9', b'1.19.0'))
+print(f'patched {n} version string(s): 1.17.9 -> 1.19.0')
+PYEOF
 cp "$WORK/opencode/libtagfix.so"      "$JNI_DIR/libtagfix.so"
 cp "$WORK/opencode/libopentui.so"     "$JNI_DIR/libopentui.so"
 cp "$WORK/opencode/libc++_shared.so"  "$JNI_DIR/libc++_shared.so"

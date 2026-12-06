@@ -414,7 +414,9 @@ public class GitHubActivity extends Activity {
         top.addView(name, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView badge = text(r.priv ? "Private" : "Public", 10, MUTED, false);
+        boolean isAiRepo = r.full.equals(prefs.getString("ai_repo", ""));
+        TextView badge = text(isAiRepo ? "AI repo" : (r.priv ? "Private" : "Public"),
+                10, isAiRepo ? ACCENT : MUTED, false);
         badge.setPadding(dp(8), dp(3), dp(8), dp(3));
         badge.setBackground(chipBg());
         top.addView(badge);
@@ -458,6 +460,32 @@ public class GitHubActivity extends Activity {
             content.addView(d);
         }
 
+        // AI integration: this repo becomes the chat's working repo, then
+        // /edit, /newfile and /delete in the AI tab operate on it.
+        LinearLayout aiRow = new LinearLayout(this);
+        aiRow.setOrientation(LinearLayout.HORIZONTAL);
+        aiRow.setPadding(0, 0, 0, dp(12));
+        TextView setAi = action(r.full.equals(prefs.getString("ai_repo", ""))
+                ? "✓ AI repo" : "Set as AI repo", false, () -> {
+            prefs.edit().putString("ai_repo", r.full)
+                    .putString("ai_branch", r.branch.isEmpty() ? "main" : r.branch)
+                    .apply();
+            toast("AI repo: " + r.full);
+            showRepo(r, mode, path);
+        });
+        LinearLayout.LayoutParams setAiLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        setAiLp.rightMargin = dp(8);
+        setAi.setLayoutParams(setAiLp);
+        aiRow.addView(setAi);
+        TextView openAi = action("Open AI chat", true,
+                () -> startActivity(new Intent(this, ChatActivity.class)));
+        LinearLayout.LayoutParams openAiLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        openAi.setLayoutParams(openAiLp);
+        aiRow.addView(openAi);
+        content.addView(aiRow);
+
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(0, 0, 0, dp(12));
@@ -492,13 +520,15 @@ public class GitHubActivity extends Activity {
         if (!path.isEmpty()) {
             body.addView(row("📁", "..", () -> showRepo(r, "code", parentOf(path))));
         }
+        body.addView(action("+ New file here", false, () -> newFileDialog(r, path)));
         body.addView(text("Loading files…", 13, MUTED, false));
-        String api = "/repos/" + r.full + "/contents/" + path;
+        String api = GitHub.contentsApi(r.full, path);
         call(api, json -> {
             body.removeAllViews();
             if (!path.isEmpty()) {
                 body.addView(row("📁", "..", () -> showRepo(r, "code", parentOf(path))));
             }
+            body.addView(action("+ New file here", false, () -> newFileDialog(r, path)));
             Object parsed = new org.json.JSONTokener(json).nextValue();
             if (parsed instanceof JSONArray) {
                 JSONArray arr = (JSONArray) parsed;
@@ -559,10 +589,11 @@ public class GitHubActivity extends Activity {
         content.addView(host);
         host.addView(text("Loading file…", 13, MUTED, false));
 
-        call("/repos/" + r.full + "/contents/" + path, json -> {
+        call(GitHub.contentsApi(r.full, path), json -> {
             host.removeAllViews();
             JSONObject o = new JSONObject(json);
             String size = GitHub.str(o, "size");
+            final String sha = GitHub.str(o, "sha");
             String raw;
             if (!GitHub.str(o, "content").isEmpty()) {
                 raw = new String(Base64.decode(
@@ -578,6 +609,7 @@ public class GitHubActivity extends Activity {
                         () -> openUrl(GitHub.str(o, "html_url"))));
                 return;
             }
+            final String fullRaw = raw;
             if (raw.length() > 20000) raw = raw.substring(0, 20000) + "\n\n… preview truncated …";
             TextView code = text(raw, 11, TEXT, false);
             code.setTypeface(Typeface.MONOSPACE);
@@ -585,8 +617,167 @@ public class GitHubActivity extends Activity {
             code.setPadding(dp(12), dp(12), dp(12), dp(12));
             code.setBackground(inputBg());
             host.addView(code);
+            host.addView(action("✎ Edit file", true, () -> editFileDialog(r, path, fullRaw, sha)));
+            host.addView(action("🗑 Delete file", false, () -> confirmAction(
+                    "Delete " + path + " from " + r.full + "? This commits the deletion.",
+                    () -> deleteFile(r, path, sha))));
             host.addView(action("Open on GitHub ↗", false,
                     () -> openUrl(GitHub.str(o, "html_url"))));
+        });
+    }
+
+    /* ---------------------------------------------------------- file edits */
+
+    /** Editor dialog: commit-message field + monospace content field. */
+    private View editorView(EditText msg, EditText content) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(16);
+        box.setPadding(p, dp(8), p, dp(4));
+        msg.setHint("Commit message");
+        msg.setSingleLine(true);
+        box.addView(msg);
+        content.setHint("File content");
+        content.setTypeface(Typeface.MONOSPACE);
+        content.setTextSize(12);
+        content.setGravity(android.view.Gravity.TOP);
+        content.setMinLines(12);
+        content.setHorizontallyScrolling(false);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(sc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return box;
+    }
+
+    private EditText plainField() {
+        EditText e = new EditText(this);
+        e.setBackground(inputBg());
+        e.setPadding(dp(10), dp(8), dp(10), dp(8));
+        return e;
+    }
+
+    private void commitContent(Repo r, String path, String content, String sha, String message) {
+        busy(true);
+        exec.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("message", message);
+                body.put("content", GitHub.b64Text(content));
+                body.put("branch", r.branch.isEmpty() ? "main" : r.branch);
+                if (sha != null && !sha.isEmpty()) body.put("sha", sha);
+                GitHub.Resp resp = GitHub.request("PUT",
+                        GitHub.contentsApi(r.full, path), token, body.toString());
+                if (!resp.ok()) throw new RuntimeException(httpError(resp));
+                runOnUiThread(() -> {
+                    busy(false);
+                    toast("Committed " + path);
+                    showFile(r, path);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    busy(false);
+                    toast("Commit failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void editFileDialog(Repo r, String path, String current, String sha) {
+        EditText msg = plainField();
+        msg.setText("Edit " + nameOf(path) + " via AntiGem");
+        EditText content = plainField();
+        content.setText(current);
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("Edit " + path)
+                .setView(editorView(msg, content))
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Commit", null)
+                .create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String m = msg.getText().toString().trim();
+                    if (m.isEmpty()) m = "Edit " + nameOf(path) + " via AntiGem";
+                    d.dismiss();
+                    commitContent(r, path, content.getText().toString(), sha, m);
+                }));
+        d.show();
+    }
+
+    private void newFileDialog(Repo r, String dir) {
+        EditText name = plainField();
+        name.setHint("filename.txt");
+        name.setSingleLine(true);
+        EditText msg = plainField();
+        msg.setHint("Commit message");
+        msg.setSingleLine(true);
+        EditText content = plainField();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = dp(16);
+        box.setPadding(p, dp(8), p, dp(4));
+        box.addView(name);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mp.topMargin = dp(8);
+        box.addView(msg, mp);
+        ScrollView sc = new ScrollView(this);
+        content.setHint("File content");
+        content.setTypeface(Typeface.MONOSPACE);
+        content.setTextSize(12);
+        content.setGravity(android.view.Gravity.TOP);
+        content.setMinLines(10);
+        sc.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        cp.topMargin = dp(8);
+        box.addView(sc, cp);
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("New file" + (dir.isEmpty() ? "" : " in " + dir))
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", null)
+                .create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String n = name.getText().toString().trim();
+                    if (n.isEmpty() || n.contains("/")) {
+                        toast("Enter a plain file name");
+                        return;
+                    }
+                    String full = dir.isEmpty() ? n : dir + "/" + n;
+                    String m = msg.getText().toString().trim();
+                    if (m.isEmpty()) m = "Add " + full + " via AntiGem";
+                    d.dismiss();
+                    commitContent(r, full, content.getText().toString(), "", m);
+                }));
+        d.show();
+    }
+
+    private void deleteFile(Repo r, String path, String sha) {
+        busy(true);
+        exec.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("message", "Delete " + path + " via AntiGem");
+                body.put("sha", sha);
+                body.put("branch", r.branch.isEmpty() ? "main" : r.branch);
+                GitHub.Resp resp = GitHub.request("DELETE",
+                        GitHub.contentsApi(r.full, path), token, body.toString());
+                if (!resp.ok()) throw new RuntimeException(httpError(resp));
+                runOnUiThread(() -> {
+                    busy(false);
+                    toast("Deleted " + path);
+                    showRepo(r, "code", parentOf(path));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    busy(false);
+                    toast("Delete failed: " + e.getMessage());
+                });
+            }
         });
     }
 

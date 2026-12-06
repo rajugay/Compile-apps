@@ -69,7 +69,22 @@ public class TerminalActivity extends Activity
             return;
         }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        startSession();
+        // Start after first layout so the emulator gets a real size; a
+        // zero-size attach can leave the session stuck at 0 cols/rows.
+        termView.post(() -> {
+            if (termView.getWidth() > 0) {
+                startSession();
+            } else {
+                termView.getViewTreeObserver().addOnGlobalLayoutListener(
+                        new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                            @Override
+                            public void onGlobalLayout() {
+                                termView.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                                startSession();
+                            }
+                        });
+            }
+        });
         termView.requestFocus();
     }
 
@@ -235,19 +250,31 @@ public class TerminalActivity extends Activity
             env.put("OPENCODE_DISABLE_TUI_AUDIO", "1");
             env.put("OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER", "true");
         }
-        String[] envArray = new String[env.size() * 2];
+        // Exactly env.size() entries: trailing nulls crash the JNI
+        // createSubProcess conversion (this was the "terminal won't open" bug).
+        String[] envArray = new String[env.size()];
         int i = 0;
         for (Map.Entry<String, String> e : env.entrySet()) {
             envArray[i++] = e.getKey() + "=" + e.getValue();
         }
 
-        session = new TerminalSession(
-                "/system/bin/sh",
-                home.getAbsolutePath(),
-                new String[]{"-i"},
-                envArray,
-                2000,
-                this);
+        try {
+            session = new TerminalSession(
+                    "/system/bin/sh",
+                    home.getAbsolutePath(),
+                    new String[]{"-i"},
+                    envArray,
+                    2000,
+                    this);
+        } catch (Throwable t) {
+            // Never crash the whole app for a terminal failure: show why.
+            Log.e(TAG, "TerminalSession start failed", t);
+            setStatus("error", ui.red);
+            android.widget.Toast.makeText(this,
+                    "Terminal start failed: " + t.getMessage(),
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!termView.attachSession(session)) {
             setStatus("error", ui.red);
             return;

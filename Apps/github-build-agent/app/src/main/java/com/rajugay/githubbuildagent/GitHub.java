@@ -15,6 +15,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /** Minimal GitHub REST client built only on Android framework + org.json. */
@@ -38,6 +39,30 @@ final class GitHub {
         boolean ok() {
             return code >= 200 && code < 300;
         }
+    }
+
+    /** URL-encodes a repo-relative path segment by segment (for /contents/). */
+    static String encPath(String p) {
+        StringBuilder sb = new StringBuilder();
+        String[] parts = p.split("/", -1);
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) sb.append('/');
+            try {
+                sb.append(URLEncoder.encode(parts[i], "UTF-8").replace("+", "%20"));
+            } catch (Exception e) {
+                sb.append(parts[i]);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** The Contents API path for a file in a repository. */
+    static String contentsApi(String repo, String path) {
+        return "/repos/" + repo + "/contents/" + encPath(path);
+    }
+
+    static String b64Text(String s) {
+        return Base64.encodeToString(s.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
     }
 
     static Resp get(String path, String token) throws IOException {
