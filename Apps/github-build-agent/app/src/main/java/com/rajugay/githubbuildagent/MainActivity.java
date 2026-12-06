@@ -158,6 +158,29 @@ public class MainActivity extends Activity {
         });
         root.addView(full(gitHubBtn));
 
+        LinearLayout shortcuts = new LinearLayout(this);
+        shortcuts.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams shortLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shortLp.topMargin = dp(6);
+
+        Button chatBtn = new Button(this);
+        chatBtn.setText("Chat");
+        styleButton(chatBtn, false);
+        chatBtn.setOnClickListener(v -> startActivity(new Intent(this, ChatActivity.class)));
+        LinearLayout.LayoutParams chatLp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        chatLp.rightMargin = dp(4);
+        shortcuts.addView(chatBtn, chatLp);
+
+        Button termBtn = new Button(this);
+        termBtn.setText("Terminal");
+        styleButton(termBtn, false);
+        termBtn.setOnClickListener(v -> startActivity(new Intent(this, TerminalActivity.class)));
+        shortcuts.addView(termBtn, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(shortcuts, shortLp);
+
         loginBox = new LinearLayout(this);
         loginBox.setOrientation(LinearLayout.VERTICAL);
         loginBox.setBackground(cardBg());
