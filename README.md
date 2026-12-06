@@ -25,13 +25,18 @@ The old `Apps/video-editor` copy was removed from this workspace. Your original 
 
 1. Log in with your GitHub account (token, or device login).
 2. After login it opens a **light-theme GitHub browser**: your profile, repositories,
-   search, code/file viewer, Actions runs (re-run / cancel), issues, pull requests
-   (merge) and commits.
-3. The **Builder** tab at the bottom is the one-click APK flow: it creates a **private**
-   repo `<you>/compile-apps-builds`, uploads a ZIP **or folder**, builds, and saves the
+   search, **+ New repository**, code/file viewer, Actions runs (re-run / cancel), issues,
+   pull requests (merge) and commits.
+3. **Chat** tab: assistant connected to GitHub Models (uses the same GitHub token) with
+   side buttons for Chat / Repos / Build / Terminal.
+4. **Terminal** tab: real on-device shell (`help`, `newrepo`, `repos`, `open`, plus
+   `pwd`/`ls`/`cat`…). opencode itself is a Linux/Node CLI and cannot run inside an
+   Android app sandbox.
+5. The **Builder** tab is the one-click APK flow: it creates a **private** repo
+   `<you>/compile-apps-builds`, uploads a ZIP **or folder**, builds, and saves the
    **APK to `Downloads`**.
 
-Install the built APK: `Builds/GitHubBuildAgent-1.2-debug.apk` (also copied to `Download/GitHubBuildAgent-1.2-debug.apk`). Updates install over older builds (same debug signing key).
+Install the built APK: `Builds/GitHubBuildAgent-1.5-debug.apk` (also copied to `Download/GitHubBuildAgent-1.5-debug.apk`). Updates install over older builds (same debug signing key).
 
 The private repo `rajugay/compile-apps-builds` already exists and is seeded, so the first login is instant.
 
