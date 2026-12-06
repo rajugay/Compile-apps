@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Anti Gem managed OpenCode server (runs inside Termux, in the background).
-# Usage: antigem-server.sh start|stop|restart|status [port] [password] [provider] [key]
+# Usage: antigem-server.sh start|stop|restart|status [port] [provider]
+# The optional server password and provider API key are read from stdin.
 export HOME="${HOME:-/data/data/com.termux/files/home}"
 export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 export PATH="$PREFIX/bin:$HOME/.opencode/bin:$PATH"
@@ -133,9 +134,13 @@ command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock
 cd "$HOME" || exit 3
 
 help=$("$OC" serve --help 2>&1)
+if ! echo "$help" | grep -q -- '--port'; then
+  echo "this opencode build has no --port flag; cannot bind 127.0.0.1:$port"
+  exit 8
+fi
 set -- serve
 echo "$help" | grep -q -- '--hostname' && set -- "$@" --hostname 127.0.0.1
-echo "$help" | grep -q -- '--port' && set -- "$@" --port "$port"
+set -- "$@" --port "$port"
 
 nohup "$OC" "$@" >>"$LOGFILE" 2>&1 &
 pid=$!

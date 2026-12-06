@@ -62,8 +62,8 @@ if [ -z "$OC" ]; then
     -o "$json" >>"$LOG" 2>&1 || true
   url=$(grep -o 'https://[^"]*opencode-[0-9][^"]*-android-aarch64\.zip' "$json" 2>/dev/null | head -n 1)
   if [ -z "$url" ]; then
-    say "no native build URL found (GitHub API unreachable or release layout changed)"
-    exit 21
+    url="https://github.com/guysoft/opencode-termux/releases/download/v0.2.1/opencode-1.17.9-android-aarch64.zip"
+    say "GitHub API unavailable; using the pinned stable native build"
   fi
   say "downloading $url"
   zip="$TMP/opencode.zip"

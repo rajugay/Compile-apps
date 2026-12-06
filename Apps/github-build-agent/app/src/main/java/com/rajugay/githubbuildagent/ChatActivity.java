@@ -468,6 +468,7 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
                     prefs.getString("oc_provider", ""),
                     Secret.get(this, prefs, "oc_key"),
                     this);
+            armTermuxTimeout();
         } catch (Exception e) {
             termuxBusy = false;
             setServerState(ST_OFFLINE, TermuxManager.friendly(e), 0);
@@ -481,25 +482,14 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
                 toast("A Termux command is already running");
                 return;
             }
-            if (!TermuxManager.installed(this)
-                    || !TermuxManager.permissionGranted(this)) {
-                prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
-                setServerState(ST_STOPPED, "Integration disabled", 0);
-                return;
-            }
-            termuxBusy = true;
-            termuxSentAt = System.currentTimeMillis();
-            // Persist the user's intent now: if the result arrives while this
-            // screen is paused, resume must not auto-restart the server.
-            prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
-            setServerState(ST_CHECKING, "Stopping the managed Termux process…", 0);
-            try {
-                TermuxManager.runServerScript(this, TermuxManager.STOP, termuxPort(),
-                        "", "", "", this);
-            } catch (Exception e) {
-                termuxBusy = false;
-                setServerState(ST_OFFLINE, TermuxManager.friendly(e), 0);
-            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Stop the OpenCode server?")
+                    .setMessage("This stops the managed opencode process in Termux. "
+                            + "Chat disconnects until you start it again. Nothing else "
+                            + "in Termux is touched.")
+                    .setPositiveButton("Stop", (d, w) -> stopTermuxServer())
+                    .setNegativeButton("Cancel", null)
+                    .show();
             return;
         }
         prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
@@ -507,9 +497,42 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         toast("OpenCode server disconnected");
     }
 
+    private void stopTermuxServer() {
+        if (!TermuxManager.installed(this)
+                || !TermuxManager.permissionGranted(this)) {
+            prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+            setServerState(ST_STOPPED, "Integration disabled", 0);
+            return;
+        }
+        termuxBusy = true;
+        termuxSentAt = System.currentTimeMillis();
+        // Persist the user's intent now: if the result arrives while this
+        // screen is paused, resume must not auto-restart the server.
+        prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+        setServerState(ST_CHECKING, "Stopping the managed Termux process…", 0);
+        try {
+            TermuxManager.runServerScript(this, TermuxManager.STOP, termuxPort(),
+                    "", "", "", this);
+            armTermuxTimeout();
+        } catch (Exception e) {
+            termuxBusy = false;
+            setServerState(ST_OFFLINE, TermuxManager.friendly(e), 0);
+        }
+    }
+
     private void onRestartServer() {
         if (termuxMode()) {
-            startTermuxServer(true);
+            if (termuxBusy) {
+                toast("A Termux command is already running");
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Restart the OpenCode server?")
+                    .setMessage("The managed process is stopped and started again. "
+                            + "Any in-flight chat request will fail.")
+                    .setPositiveButton("Restart", (d, w) -> startTermuxServer(true))
+                    .setNegativeButton("Cancel", null)
+                    .show();
             return;
         }
         if (ocBase().isEmpty()) {
@@ -523,6 +546,23 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
 
     private void openRuntimeSetup() {
         startActivity(new Intent(this, TermuxSetupActivity.class));
+    }
+
+    /**
+     * Termux can be force-stopped or blocked before it returns a result. The
+     * lock is released so the buttons work again, but the job is not assumed
+     * to have succeeded: the state becomes OFFLINE until a health check passes.
+     */
+    private void armTermuxTimeout() {
+        final long sent = termuxSentAt;
+        uiHandler.postDelayed(() -> {
+            if (termuxBusy && termuxSentAt == sent) {
+                termuxBusy = false;
+                setServerState(ST_OFFLINE,
+                        "No result from Termux. Open Termux once, then tap START again.", 0);
+                renderServer();
+            }
+        }, 150000);
     }
 
     @Override

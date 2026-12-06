@@ -199,6 +199,17 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
         logView.setOnClickListener(v -> showFullLog());
         card.addView(logView, top());
 
+        TextView unstick = ui.text("Termux command stuck? Release the UI lock \u203a",
+                10, ui.accent, true);
+        unstick.setPadding(0, ui.dp(8), 0, 0);
+        unstick.setOnClickListener(v -> {
+            busy = false;
+            appendLog("UI lock released manually. This does not stop a Termux job; "
+                    + "tapping setup again resumes at the first incomplete step.");
+            render();
+        });
+        card.addView(unstick);
+
         card.addView(explain("Tap the log for the full output. On the first run the official "
                 + "Linux build may fail on Android; Anti Gem then installs the native Android "
                 + "aarch64 OpenCode build automatically."));
@@ -265,6 +276,10 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
         card.addView(explain("START launches the actual opencode serve process inside Termux "
                 + "on 127.0.0.1. STOP only stops the process Anti Gem started (pidfile + "
                 + "cmdline check). RESTART replaces it. The AI screen has the same controls."));
+
+        card.addView(explain("Custom OpenCode providers: add them to "
+                + "~/.config/opencode/opencode.json inside Termux. They appear in the AI "
+                + "model list after a refresh. Known providers can also use the API key above."));
         return card;
     }
 
