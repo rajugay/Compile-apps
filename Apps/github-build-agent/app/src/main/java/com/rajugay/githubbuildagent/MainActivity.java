@@ -139,6 +139,17 @@ public class MainActivity extends Activity {
         hint.setPadding(0, dp(2), 0, dp(10));
         root.addView(hint);
 
+        Button gitHubBtn = new Button(this);
+        gitHubBtn.setText("Open GitHub — repos, code, Actions, issues, PRs");
+        gitHubBtn.setOnClickListener(v -> {
+            if (token.isEmpty()) {
+                toast("Login first — then GitHub opens here.");
+                return;
+            }
+            startActivity(new Intent(this, GitHubActivity.class));
+        });
+        root.addView(full(gitHubBtn));
+
         loginBox = new LinearLayout(this);
         loginBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(loginBox);
@@ -324,6 +335,7 @@ public class MainActivity extends Activity {
     /* --------------------------------------------------------------- login */
 
     private void validateTokenAndSetup(String t) throws Exception {
+        String prevToken = prefs.getString("token", "");
         token = t;
         setStatus("checking token…");
         GitHub.Resp u = GitHub.get("/user", token);
@@ -340,6 +352,10 @@ public class MainActivity extends Activity {
             patEdit.setText("");
             loginBox.setVisibility(View.GONE);
         });
+        if (prevToken.isEmpty()) {
+            // First sign-in: land in the GitHub browser, build tools stay one tap away.
+            main.post(() -> startActivity(new Intent(this, GitHubActivity.class)));
+        }
         ensureRepo();
     }
 
