@@ -177,6 +177,9 @@ public class ChatActivity extends Activity {
     }
 
     private void renderCurrent() {
+        // Render off-screen, jump to the last message, then reveal: opening a
+        // long conversation must not visibly scroll from top to bottom.
+        scroll.setAlpha(0f);
         messages.removeAllViews();
         while (history.length() > 0) history.remove(0);
 
@@ -192,6 +195,7 @@ public class ChatActivity extends Activity {
                     + "Coding, GitHub ya Android build ka kuch bhi poocho.\n\n"
                     + "Slash commands: /repo <name> [public], /repos, /runs <owner/repo>, /help",
                     false, false);
+            revealAtBottom();
             return;
         }
         for (int i = 0; i < saved.length(); i++) {
@@ -204,7 +208,14 @@ public class ChatActivity extends Activity {
                 history.put(m);
             } catch (Exception ignored) {}
         }
-        scrollToBottom(true);
+        revealAtBottom();
+    }
+
+    private void revealAtBottom() {
+        scroll.post(() -> {
+            scroll.fullScroll(View.FOCUS_DOWN);
+            scroll.setAlpha(1f);
+        });
     }
 
     private void openSessions() {
