@@ -132,7 +132,21 @@ jobs:
           if [ -n "$NDK_INSTALL" ]; then pkgs+=("ndk;${NDK_INSTALL}"); fi
 
           echo "Installing SDK packages: ${pkgs[*]}"
-          sdkmanager "${pkgs[@]}"
+          # Newer compileSdk (e.g. 37) may only exist on the preview channel;
+          # retry there, then fall back to stable android-36 instead of
+          # failing the whole build at this step.
+          if ! sdkmanager "${pkgs[@]}"; then
+            echo "::warning::SDK install failed; retrying with preview channel (--channel=3)"
+            if ! sdkmanager --channel=3 "${pkgs[@]}"; then
+              echo "::warning::Preview channel failed too; falling back to stable android-36"
+              fallback=("platform-tools")
+              if [ -n "$COMPILE_SDK" ]; then fallback+=("platforms;android-36"); fi
+              if [ -n "$BUILD_TOOLS" ]; then fallback+=("build-tools;36.0.0"); fi
+              if [ -n "$NDK_INSTALL" ]; then fallback+=("ndk;${NDK_INSTALL}"); fi
+              echo "Installing fallback SDK packages: ${fallback[*]}"
+              sdkmanager "${fallback[@]}" || true
+            fi
+          fi
 
       # Build JDK based on detected AGP/Gradle
       - name: Set up JDK ${{ steps.env.outputs.JAVA_BUILD }} (Gradle build)

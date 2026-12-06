@@ -136,7 +136,18 @@ jobs:
           [ -n "${{ steps.env.outputs.BUILD_TOOLS }}" ] && pkgs+=("build-tools;${{ steps.env.outputs.BUILD_TOOLS }}")
           [ -n "${{ steps.env.outputs.NDK_INSTALL }}" ] && pkgs+=("ndk;${{ steps.env.outputs.NDK_INSTALL }}")
           echo "Installing: ${pkgs[*]}"
-          sdkmanager "${pkgs[@]}"
+          if ! sdkmanager "${pkgs[@]}"; then
+            echo "::warning::SDK install failed; retrying with preview channel (--channel=3)"
+            if ! sdkmanager --channel=3 "${pkgs[@]}"; then
+              echo "::warning::Preview channel failed too; falling back to stable android-36"
+              fallback=("platform-tools")
+              [ -n "${{ steps.env.outputs.COMPILE_SDK }}" ] && fallback+=("platforms;android-36")
+              [ -n "${{ steps.env.outputs.BUILD_TOOLS }}" ] && fallback+=("build-tools;36.0.0")
+              [ -n "${{ steps.env.outputs.NDK_INSTALL }}" ] && fallback+=("ndk;${{ steps.env.outputs.NDK_INSTALL }}")
+              echo "Installing fallback SDK packages: ${fallback[*]}"
+              sdkmanager "${fallback[@]}" || true
+            fi
+          fi
 
       - name: Set up JDK ${{ steps.env.outputs.JAVA_BUILD }} (Gradle build)
         uses: actions/setup-java@v4
