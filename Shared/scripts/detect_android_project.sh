@@ -41,6 +41,7 @@ info = {
   'agp_version': None,
   'kotlin_version': None,
   'compile_sdk': None,
+  'compile_sdk_minor': None,
   'target_sdk': None,
   'min_sdk': None,
   'build_tools': None,
@@ -157,6 +158,7 @@ if android_root:
             if m: return m.group(1)
         return None
     info['compile_sdk']=grab([r'compileSdkVersion\s+(\d+)', r'compileSdk\s*=?\s*(\d+)'])
+    info['compile_sdk_minor']=grab([r'compileSdkMinor\s*=?\s*(\d+)'])
     info['target_sdk']=grab([r'targetSdkVersion\s+(\d+)', r'targetSdk\s*=?\s*(\d+)'])
     info['min_sdk']=grab([r'minSdkVersion\s+(\d+)', r'minSdk\s*=?\s*(\d+)'])
     info['build_tools']=grab([r'buildToolsVersion\s*[\"\']([^\"\']+)[\"\']'])

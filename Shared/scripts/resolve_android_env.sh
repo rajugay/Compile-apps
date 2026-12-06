@@ -37,6 +37,12 @@ bt_map={'36':'36.0.0','35':'35.0.0','34':'34.0.0','33':'33.0.1','32':'32.0.0','3
 if not build_tools and str(compile_sdk) in bt_map: build_tools=bt_map[str(compile_sdk)]
 if not build_tools and compile_sdk: build_tools=f"{compile_sdk}.0.0"
 
+# Minor compileSdk (e.g. compileSdk=37 + compileSdkMinor=1 -> platform
+# android-37.1): some libraries require the minor platform (AAR metadata
+# check). Emit the dotted form for sdkmanager; build-tools stay major-based.
+minor = str(info.get('compile_sdk_minor') or '')
+compile_sdk_out = f"{compile_sdk}.{minor}" if minor else str(compile_sdk)
+
 # NDK: install only when the project explicitly declares one.
 # Installing an NDK for a pure-Java project breaks AGP 2.x, which then tries
 # to run StripDebugSymbol with a toolchain layout it does not understand.
@@ -48,7 +54,7 @@ if ndk:
 
 print(f"JAVA_BUILD={java_build}")
 print(f"JAVA_TOOLS={java_tools}")
-print(f"COMPILE_SDK={compile_sdk}")
+print(f"COMPILE_SDK={compile_sdk_out}")
 print(f"BUILD_TOOLS={build_tools}")
 print(f"NDK_INSTALL={ndk_install}")
 print(f"NDK_PATH_ENV={ndk_path_env}")
