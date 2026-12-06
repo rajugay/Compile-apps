@@ -380,6 +380,8 @@ public class MainActivity extends Activity {
         }
         login = GitHub.str(new JSONObject(u.body), "login");
         prefs.edit().putString("token", token).putString("login", login).apply();
+        // Zero-setup: logged in -> the whole project appears in this account.
+        AccountSetup.ensureAsync(this);
         log("Logged in as " + login + " ✅");
         setStatus("logged in as " + login);
         main.post(() -> {

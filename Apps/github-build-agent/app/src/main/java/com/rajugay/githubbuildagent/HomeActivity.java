@@ -59,6 +59,31 @@ public class HomeActivity extends Activity {
         }
         renderIfChanged();
         autoSetupAndStart();
+        // Zero-setup onboarding: once logged in, the whole project (this
+        // app + IDE + compiler, one repo) appears in the user's account.
+        AccountSetup.ensureAsync(this);
+    }
+
+    private String pipelineDetail() {
+        if (prefs.getString("token", "").isEmpty()) {
+            return "GitHub Actions · login first";
+        }
+        if (AccountSetup.isDone(this)) {
+            return AccountSetup.project(this) + " · your account project";
+        }
+        return "Tap to create your project in your GitHub account";
+    }
+
+    private void openBuildPipeline() {
+        if (!prefs.getString("token", "").isEmpty() && !AccountSetup.isDone(this)) {
+            Toast.makeText(this, "Creating your project in your GitHub account…",
+                    Toast.LENGTH_LONG).show();
+            AccountSetup.ensureAsync(this);
+            return;
+        }
+        Intent i = new Intent(this, MainActivity.class);
+        i.putExtra("no_auto_github", true);
+        startActivity(i);
     }
 
     /**
@@ -145,6 +170,7 @@ public class HomeActivity extends Activity {
                 + "|" + prefs.getString("termux_server_state", "")
                 + "|" + prefs.getBoolean("termux_ext_ok", false)
                 + "|" + prefs.getString("oc_mode", "") + "|" + LocalRuntime.state(this)
+                + "|" + prefs.getString(AccountSetup.PREF_KEY, "")
                 + "|" + prefs.getLong(LocalRuntime.SETUP_AT_KEY, 0);
         if (sig.equals(lastSignature)) return;
         try {
@@ -422,12 +448,8 @@ public class HomeActivity extends Activity {
                     : "Bundled runtime files missing from this APK";
             card.addView(checkRow("OpenCode runtime", runtimeReady, runtimeDetail,
                     () -> startActivity(new Intent(this, ChatActivity.class))));
-            card.addView(checkRow("Build pipeline", true, "GitHub Actions · remote",
-                    () -> {
-                        Intent i = new Intent(this, MainActivity.class);
-                        i.putExtra("no_auto_github", true);
-                        startActivity(i);
-                    }));
+            card.addView(checkRow("Build pipeline", AccountSetup.isDone(this),
+                    pipelineDetail(), this::openBuildPipeline));
             return card;
         }
         runtimeReady = TermuxManager.installed(this)
@@ -446,12 +468,8 @@ public class HomeActivity extends Activity {
         card.addView(checkRow("OpenCode runtime", runtimeReady, runtimeDetail,
                 () -> startActivity(new Intent(this, TermuxSetupActivity.class))));
 
-        card.addView(checkRow("Build pipeline", true, "GitHub Actions · remote",
-                () -> {
-                    Intent i = new Intent(this, MainActivity.class);
-                    i.putExtra("no_auto_github", true);
-                    startActivity(i);
-                }));
+        card.addView(checkRow("Build pipeline", AccountSetup.isDone(this),
+                pipelineDetail(), this::openBuildPipeline));
         return card;
     }
 
@@ -746,7 +764,8 @@ public class HomeActivity extends Activity {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Sign out", (d, w) -> {
                     prefs.edit().remove("token").remove("login").remove("repo")
-                            .remove("branch").apply();
+                            .remove("branch").remove(AccountSetup.PREF_KEY)
+                            .remove(AccountSetup.PREF_AT_KEY).apply();
                     Intent i = new Intent(this, MainActivity.class);
                     i.putExtra("no_auto_github", true);
                     i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);

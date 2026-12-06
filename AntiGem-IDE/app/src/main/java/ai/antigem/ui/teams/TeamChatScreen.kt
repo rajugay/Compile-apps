@@ -1,0 +1,313 @@
+package ai.antigem.ui.teams
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import ai.antigem.data.teams.ChatKind
+import ai.antigem.data.teams.ChatLine
+import ai.antigem.data.teams.TeamCore
+import ai.antigem.data.teams.chats.ChatEngine
+import ai.antigem.i18n.L
+
+/** A group, team chat or side chat on its own page (docs/teams/08-ui.md § Team chat screen). */
+@Composable
+fun TeamChatPage(chatId: String, isVisible: Boolean, onBack: () -> Unit) {
+    val version by TeamCore.version.collectAsState()
+    val chat = remember(chatId, version) { TeamCore.chat(chatId) }
+    if (chat == null) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    var menu by remember { mutableStateOf(false) }
+    var people by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+        TeamsTopBar(title = chat.title, onBack = onBack) {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = L.teams.teamChat.more) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(L.teams.teamChat.membersHere) }, onClick = { menu = false; people = true })
+                val muted = chat.mutedUntil > System.currentTimeMillis()
+                if (muted) DropdownMenuItem(text = { Text(L.teams.teamChat.unmute) }, onClick = { menu = false; TeamCore.muteChat(chatId, 0) })
+                else {
+                    DropdownMenuItem(text = { Text(L.teams.teamChat.muteFor1Hour) }, onClick = { menu = false; TeamCore.muteChat(chatId, System.currentTimeMillis() + 3_600_000) })
+                    DropdownMenuItem(text = { Text(L.teams.teamChat.muteFor8Hours) }, onClick = { menu = false; TeamCore.muteChat(chatId, System.currentTimeMillis() + 8 * 3_600_000) })
+                    DropdownMenuItem(text = { Text(L.teams.teamChat.muteUntilIUnmute) }, onClick = { menu = false; TeamCore.muteChat(chatId, Long.MAX_VALUE) })
+                }
+                if (chat.kind != ChatKind.TEAM) DropdownMenuItem(text = { Text(L.teams.teamChat.deleteChat) }, onClick = { menu = false; confirmDelete = true })
+            }
+        }
+        TeamChatContent(chatId = chatId, isVisible = isVisible, modifier = Modifier.weight(1f))
+    }
+    if (people) HoldsDialog(chatId) { people = false }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text(L.teams.teamChat.deleteThisChat) },
+        text = { Text(L.teams.teamChat.itsLinesAreDeletedTheMembers) },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; TeamCore.deleteChat(chatId); onBack() }) { Text(L.teams.teamChat.delete) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L.teams.teamChat.cancel) } }
+    )
+}
+
+/** Who is in the chat; switch one off to hold them here ("pause @Raj here"). */
+@Composable
+private fun HoldsDialog(chatId: String, onDismiss: () -> Unit) {
+    val version by TeamCore.version.collectAsState()
+    val chat = remember(chatId, version) { TeamCore.chat(chatId) } ?: return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text(L.teams.teamChat.done) } },
+        title = { Text(L.teams.teamChat.membersHere) },
+        text = {
+            Column {
+                Text(L.teams.teamChat.aMemberSwitchedOffIsOn, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                chat.memberIds.mapNotNull { TeamCore.member(it) }.forEach { m ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MemberFace(m, 30.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (m.id == chat.hostId) L.teams.teamChat.nameHost(m.name) else m.name, modifier = Modifier.weight(1f))
+                        Switch(checked = m.id !in chat.holds, onCheckedChange = { on -> ChatEngine.hold(chatId, m.id, !on) })
+                    }
+                }
+            }
+        }
+    )
+}
+
+/** The lines, the working row, the queue strip and the composer (embedded in the team page too). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TeamChatContent(chatId: String, isVisible: Boolean, modifier: Modifier = Modifier) {
+    val version by TeamCore.version.collectAsState()
+    val speakingMap by ChatEngine.speaking.collectAsState()
+    val queuedMap by ChatEngine.queued.collectAsState()
+    val chat = remember(chatId, version) { TeamCore.chat(chatId) } ?: return
+    val lines = remember(chatId, version) { TeamCore.lines(chatId) }
+    val speaking = speakingMap[chatId]?.let { TeamCore.member(it) }
+    val queued = queuedMap[chatId].orEmpty()
+    val listState = rememberLazyListState()
+    var text by remember(chatId) { mutableStateOf("") }
+    var replyTo by remember(chatId) { mutableStateOf<ChatLine?>(null) }
+    val context = LocalContext.current
+    // seen while on screen: no unread dot, no notification for this chat
+    DisposableEffect(chatId, isVisible) {
+        if (isVisible) TeamsNav.viewing(chatId)
+        onDispose { TeamsNav.notViewing(chatId) }
+    }
+    LaunchedEffect(lines.size, isVisible) {
+        if (lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
+        if (isVisible) {
+            TeamCore.markRead(chatId)
+            ai.antigem.data.teams.attention.TeamNotifier.clear(chatId)
+        }
+    }
+    Column(modifier.fillMaxWidth()) {
+        if (chat.kind == ChatKind.SIDE) {
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                Text(L.teams.teamChat.aSideChatBetweenColleaguesYou,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (lines.isEmpty()) item {
+                Text(
+                    if (chat.kind == ChatKind.TEAM) L.teams.teamChat.theTeamChatWriteToThe
+                    else L.teams.teamChat.writeToStartNameAsksOne,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(24.dp)
+                )
+            }
+            items(lines, key = { it.seq }) { l ->
+                LineRow(l, lines) { replyTo = l }
+            }
+        }
+        if (speaking != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                MemberFace(speaking, 22.dp, FaceState.WORKING)
+                Spacer(Modifier.width(8.dp))
+                val busyElsewhere = TeamCore.stateLine(speaking.id).let { it != "in ${chat.title}" && it.startsWith("in ") }
+                Text(if (busyElsewhere) L.teams.teamChat.nameWillAnswerWhenFreeState(speaking.name, TeamCore.stateLine(speaking.id)) else L.teams.teamChat.nameIsAnswering(speaking.name),
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { ChatEngine.stop(chatId) }) { Text(L.teams.teamChat.stop) }
+            }
+        }
+        if (queued.isNotEmpty()) {
+            LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(queued.size) { i ->
+                    AssistChip(onClick = { ChatEngine.dropQueued(chatId, i) }, label = { Text(queued[i].take(40), maxLines = 1) },
+                        trailingIcon = { Icon(Icons.Outlined.Close, contentDescription = L.teams.teamChat.removeFromTheQueue, modifier = Modifier.size(16.dp)) })
+                }
+            }
+        }
+        // @ suggestions while the last word starts with @
+        val word = text.substringAfterLast(' ').substringAfterLast('\n')
+        if (word.startsWith("@")) {
+            val names = chat.memberIds.mapNotNull { TeamCore.member(it)?.name } + "all"
+            LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(names.filter { it.startsWith(word.drop(1), true) }) { n ->
+                    AssistChip(onClick = { text = text.dropLast(word.length) + "@$n " }, label = { Text("@$n") })
+                }
+            }
+        }
+        replyTo?.let { r ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(L.teams.teamChat.replyingToSpeakernameValue(speakerName(r), r.text.take(50)), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                IconButton(onClick = { replyTo = null }) { Icon(Icons.Outlined.Close, contentDescription = L.teams.teamChat.cancelReply) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.weight(1f), maxLines = 6,
+                placeholder = { Text(if (chat.kind == ChatKind.TEAM) L.teams.teamChat.writeToTheTeam else L.teams.teamChat.writeToTheGroup) })
+            IconButton(enabled = text.isNotBlank(), onClick = {
+                ChatEngine.postUser(chatId, text.trim(), replyTo?.seq)
+                text = ""
+                replyTo = null
+            }) { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = L.teams.teamChat.send) }
+        }
+    }
+}
+
+private fun speakerName(l: ChatLine) = when (l.speaker) {
+    "user" -> "you"
+    "core" -> "AntiGem"
+    else -> TeamCore.member(l.speaker)?.name ?: L.teams.teamChat.aFormerMember
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LineRow(l: ChatLine, all: List<ChatLine>, onReply: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var tellWrong by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val replied = l.replyTo?.let { r -> all.firstOrNull { it.seq == r } }
+    when (l.speaker) {
+        "core" -> if (l.taskRef != null) {
+            // a task card: one line that updates in place; tap → the task
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().clickable { TeamsNav.openTask(l.taskRef) }) {
+                Text(l.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            }
+        } else Text(l.text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Column(
+                Modifier.widthIn(max = 320.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp))
+                    .combinedClickable(onClick = {}, onLongClick = { menu = true }).padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                replied?.let { Text("↪ ${speakerName(it)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                Text(l.text, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
+            }
+            LineMenu(menu, l, onDismiss = { menu = false }, onReply = onReply, onTellWrong = {}, context = context)
+        }
+        else -> {
+            val m = TeamCore.member(l.speaker)
+            Row(Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = { menu = true })) {
+                if (m != null) MemberFace(m, 30.dp) else Spacer(Modifier.size(30.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m?.name ?: L.teams.teamChat.aFormerMember, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary)
+                    ai.antigem.ui.components.MarkdownContent(content = l.text)
+                    l.digest?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    // the user's reaction (quiet feedback for the member's next turn, docs/teams/05-growth.md)
+                    l.reactions?.let { r -> Text(if (r == "up") L.teams.teamChat.good else L.teams.teamChat.notGood, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                LineMenu(menu, l, onDismiss = { menu = false }, onReply = onReply, onTellWrong = { tellWrong = true }, context = context)
+            }
+            if (tellWrong && m != null) TellWrongDialog(m.name, onDismiss = { tellWrong = false }) { text ->
+                tellWrong = false
+                ai.antigem.data.teams.growth.Growth.tellWrong(l.seq, text)
+                ai.antigem.ui.components.AppToastHelper.showToast(L.teams.teamChat.nameGetsThisInTheNext(m.name), ai.antigem.ui.components.ChatToastType.INFO)
+            }
+        }
+    }
+}
+
+/** Long-press → "Tell Raj what was wrong": a short correction kept for the member's next turn (nothing runs now). */
+@Composable
+private fun TellWrongDialog(name: String, onDismiss: () -> Unit, onSend: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(L.teams.teamChat.tellNameWhatWasWrong(name)) },
+        text = {
+            Column {
+                Text(L.teams.teamChat.nameGetsThisInTheNext(name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), maxLines = 5,
+                    placeholder = { Text(L.teams.teamChat.whatWasWrongInALine) })
+            }
+        },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSend(text.trim()) }) { Text(L.teams.teamChat.send) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(L.teams.teamChat.cancel) } }
+    )
+}
+
+@Composable
+private fun LineMenu(open: Boolean, l: ChatLine, onDismiss: () -> Unit, onReply: () -> Unit, onTellWrong: () -> Unit, context: android.content.Context) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        TeamCore.member(l.speaker)?.let { m ->
+            val g = ai.antigem.data.teams.growth.Growth
+            if (l.reactions != "up") DropdownMenuItem(text = { Text(L.teams.teamChat.good) }, onClick = { onDismiss(); g.react(l.seq, "up") })
+            if (l.reactions != "down") DropdownMenuItem(text = { Text(L.teams.teamChat.notGood) }, onClick = { onDismiss(); g.react(l.seq, "down") })
+            if (l.reactions != null) DropdownMenuItem(text = { Text(L.teams.teamChat.removeReaction) }, onClick = { onDismiss(); g.react(l.seq, null) })
+            DropdownMenuItem(text = { Text(L.teams.teamChat.tellNameWhatWasWrong(m.name)) }, onClick = { onDismiss(); onTellWrong() })
+        }
+        if (l.speaker != "user") DropdownMenuItem(text = { Text(L.teams.teamChat.reply) }, onClick = { onDismiss(); onReply() })
+        DropdownMenuItem(text = { Text(L.teams.teamChat.copy) }, onClick = { onDismiss(); ai.antigem.data.clipboard.SafeClipboard.copy(context, L.teams.teamChat.teamChat, l.text) })
+    }
+}
