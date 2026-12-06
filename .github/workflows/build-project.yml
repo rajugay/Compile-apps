@@ -32,6 +32,10 @@ jobs:
     name: Detect & Build APK
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+      actions: write
+
     steps:
       - name: Checkout workspace
         uses: actions/checkout@v4
