@@ -51,4 +51,8 @@ This project is built by the same universal workflow:
 - AGP 8.5.2, Gradle 8.7, compileSdk 34, minSdk 24, JDK 17.
 - No third-party libraries: only Android framework + `org.json`.
 
+After login the app opens a light-theme GitHub browser (`GitHubActivity`): profile,
+repositories with search, code/file browser, Actions runs with re-run/cancel, issues,
+pull requests with merge, and commits. The **Builder** tab keeps the one-click APK flow.
+
 CI produces the artifact `apk-Apps-github-build-agent-debug` (debug-signed, installable).
