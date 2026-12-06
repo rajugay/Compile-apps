@@ -2,13 +2,16 @@ package com.rajugay.githubbuildagent;
 
 import android.util.Base64;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -67,8 +70,87 @@ final class GitHub {
         return requestUrlAuth(url, method, auth, jsonBody, "application/json", false);
     }
 
-    private static Resp requestUrl(String urlString, String method, String token,
-                                   String body, String contentType, boolean api)
+    /** Receives partial text while an SSE response is still streaming. */
+    interface Delta {
+        void onText(String fullSoFar);
+    }
+
+    static final class StreamResult {
+        final int code;
+        final String text;
+
+        StreamResult(int code, String text) {
+            this.code = code;
+            this.text = text == null ? "" : text;
+        }
+    }
+
+    /**
+     * Sends an OpenAI-compatible chat request with stream=true and forwards the
+     * accumulated text to {@code cb}. Returns the HTTP code and full text; when
+     * the endpoint ignores streaming, text stays empty and the caller can fall
+     * back to a normal request.
+     */
+    static StreamResult streamPost(String urlString, String bearer, String jsonBody,
+                                   Delta cb) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(urlString).openConnection();
+        c.setRequestMethod("POST");
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(180000);
+        c.setUseCaches(false);
+        c.setDoOutput(true);
+        c.setRequestProperty("Accept", "text/event-stream");
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("User-Agent", "compile-apps-build-agent");
+        if (bearer != null && !bearer.isEmpty()) {
+            c.setRequestProperty("Authorization", "Bearer " + bearer);
+        }
+        OutputStream os = c.getOutputStream();
+        os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+        os.flush();
+        os.close();
+
+        int code = c.getResponseCode();
+        if (code < 200 || code >= 300) {
+            String err = readAll(c.getErrorStream());
+            c.disconnect();
+            return new StreamResult(code, err);
+        }
+
+        StringBuilder all = new StringBuilder();
+        BufferedReader br = new BufferedReader(
+                new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+        try {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (!line.startsWith("data:")) continue;
+                String data = line.substring(5).trim();
+                if (data.isEmpty() || "[DONE]".equals(data)) continue;
+                try {
+                    JSONArray choices = new JSONObject(data).optJSONArray("choices");
+                    if (choices == null || choices.length() == 0) continue;
+                    JSONObject choice = choices.getJSONObject(0);
+                    JSONObject delta = choice.optJSONObject("delta");
+                    String piece = delta == null ? "" : str(delta, "content");
+                    if (piece.isEmpty()) {
+                        piece = str(choice.optJSONObject("message"), "content");
+                    }
+                    if (!piece.isEmpty()) {
+                        all.append(piece);
+                        if (cb != null) cb.onText(all.toString());
+                    }
+                } catch (Exception ignored) {
+                    // ignore keep-alive or unrelated events
+                }
+            }
+        } finally {
+            br.close();
+            c.disconnect();
+        }
+        return new StreamResult(code, all.toString());
+    }
+
+    private static Resp requestUrl(String urlString, String method, String token,                                   String body, String contentType, boolean api)
             throws IOException {
         String auth = (token != null && !token.isEmpty()) ? "Bearer " + token : null;
         return requestUrlAuth(urlString, method, auth, body, contentType, api);

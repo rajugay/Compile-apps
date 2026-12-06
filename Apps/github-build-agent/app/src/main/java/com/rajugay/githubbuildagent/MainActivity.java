@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private Ui ui;
 
     private EditText patEdit;
     private EditText clientIdEdit;
@@ -99,6 +100,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.theme(this);
+        ui = Ui.of(this);
         prefs = getSharedPreferences("agent", Context.MODE_PRIVATE);
         token = prefs.getString("token", "");
         login = prefs.getString("login", "");
@@ -111,10 +114,6 @@ public class MainActivity extends Activity {
 
         if (!token.isEmpty()) {
             log("Found saved login" + (login.isEmpty() ? "" : " (" + login + ")") + ".");
-            // A saved login goes straight to the GitHub screen; Builder is one tap away.
-            if (!getIntent().getBooleanExtra("no_auto_github", false)) {
-                main.post(() -> startActivity(new Intent(this, ChatActivity.class)));
-            }
             runAsync(this::resumeSetup);
         } else {
             log("1) Login with a GitHub token  (or with an OAuth Client ID).");
@@ -129,57 +128,29 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(14);
-        root.setPadding(pad, pad, pad, pad);
-        root.setBackgroundColor(0xffffffff);
+        root.setPadding(pad, pad, pad, 0);
+        root.setBackgroundColor(ui.bg);
 
-        TextView title = new TextView(this);
-        title.setText("GitHub + Build");
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(0xff1f2328);
-        root.addView(title);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
 
-        TextView hint = new TextView(this);
-        hint.setText("GitHub, chat, terminal and one-click APK builds — all in one app.");
-        hint.setTextSize(12);
-        hint.setTextColor(0xff57606a);
-        hint.setPadding(0, dp(2), 0, dp(12));
-        root.addView(hint);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(ui.text("Projects", 22, ui.text, true));
 
-        Button gitHubBtn = new Button(this);
-        gitHubBtn.setText("Open GitHub →");
-        styleButton(gitHubBtn, false);
-        gitHubBtn.setOnClickListener(v -> {
-            if (token.isEmpty()) {
-                toast("Login first — then GitHub opens here.");
-                return;
-            }
-            startActivity(new Intent(this, GitHubActivity.class));
-        });
-        root.addView(full(gitHubBtn));
-
-        LinearLayout shortcuts = new LinearLayout(this);
-        shortcuts.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams shortLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shortLp.topMargin = dp(6);
-
-        Button chatBtn = new Button(this);
-        chatBtn.setText("Chat");
-        styleButton(chatBtn, false);
-        chatBtn.setOnClickListener(v -> startActivity(new Intent(this, ChatActivity.class)));
-        LinearLayout.LayoutParams chatLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        chatLp.rightMargin = dp(4);
-        shortcuts.addView(chatBtn, chatLp);
-
-        Button termBtn = new Button(this);
-        termBtn.setText("Terminal");
-        styleButton(termBtn, false);
-        termBtn.setOnClickListener(v -> startActivity(new Intent(this, TerminalActivity.class)));
-        shortcuts.addView(termBtn, new LinearLayout.LayoutParams(0,
+        TextView hint = ui.text("Upload a project → build on GitHub Actions → APK in Downloads.",
+                11, ui.muted, false);
+        hint.setPadding(0, dp(2), 0, 0);
+        titles.addView(hint);
+        head.addView(titles, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(shortcuts, shortLp);
+
+        TextView repoTag = ui.text(repoFull.isEmpty() ? "not connected" : "● " + repoFull,
+                10, repoFull.isEmpty() ? ui.muted : ui.green, true);
+        repoTag.setSingleLine(true);
+        head.addView(repoTag);
+        root.addView(head);
 
         loginBox = new LinearLayout(this);
         loginBox.setOrientation(LinearLayout.VERTICAL);
@@ -192,17 +163,17 @@ public class MainActivity extends Activity {
         llp.bottomMargin = dp(4);
         root.addView(loginBox, llp);
 
-        TextView step1 = new TextView(this);
-        step1.setText("STEP 1 · LOGIN");
-        step1.setTextSize(11);
-        step1.setTypeface(Typeface.DEFAULT_BOLD);
-        step1.setTextColor(0xff57606a);
+        TextView step1 = ui.section("Step 1 · Login", 0);
         step1.setPadding(0, 0, 0, dp(6));
         loginBox.addView(step1);
 
         patEdit = new EditText(this);
         patEdit.setHint("GitHub token (starts with ghp_ / github_pat_)");
         patEdit.setSingleLine(true);
+        patEdit.setTextColor(ui.text);
+        patEdit.setHintTextColor(ui.muted);
+        patEdit.setBackground(ui.inputBg());
+        patEdit.setPadding(dp(12), dp(8), dp(12), dp(8));
         patEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         loginBox.addView(patEdit);
 
@@ -226,16 +197,18 @@ public class MainActivity extends Activity {
         });
         loginBox.addView(full(loginTokenBtn));
 
-        TextView or = new TextView(this);
-        or.setText("— or device login (needs a one-time OAuth Client ID) —");
-        or.setTextSize(11);
-        or.setTextColor(0xff6b7280);
+        TextView or = ui.text("— or device login (needs a one-time OAuth Client ID) —",
+                11, ui.muted, false);
         or.setPadding(0, dp(8), 0, dp(2));
         loginBox.addView(or);
 
         clientIdEdit = new EditText(this);
         clientIdEdit.setHint("OAuth Client ID (optional)");
         clientIdEdit.setSingleLine(true);
+        clientIdEdit.setTextColor(ui.text);
+        clientIdEdit.setHintTextColor(ui.muted);
+        clientIdEdit.setBackground(ui.inputBg());
+        clientIdEdit.setPadding(dp(12), dp(8), dp(12), dp(8));
         clientIdEdit.setText(prefs.getString("client_id", ""));
         loginBox.addView(clientIdEdit);
 
@@ -253,12 +226,7 @@ public class MainActivity extends Activity {
         });
         loginBox.addView(full(loginDeviceBtn));
 
-        TextView step2 = new TextView(this);
-        step2.setText("STEP 2 · PROJECT SOURCE");
-        step2.setTextSize(11);
-        step2.setTypeface(Typeface.DEFAULT_BOLD);
-        step2.setTextColor(0xff57606a);
-        step2.setPadding(0, dp(14), 0, dp(6));
+        TextView step2 = ui.section("Step 2 · Project source", 14);
         root.addView(step2);
 
         pickZipBtn = new Button(this);
@@ -279,12 +247,7 @@ public class MainActivity extends Activity {
         buildBtn.setOnClickListener(v -> runAsync(this::uploadAndBuild));
         root.addView(full(buildBtn));
 
-        TextView step3 = new TextView(this);
-        step3.setText("STEP 3 · PROGRESS");
-        step3.setTextSize(11);
-        step3.setTypeface(Typeface.DEFAULT_BOLD);
-        step3.setTextColor(0xff57606a);
-        step3.setPadding(0, dp(14), 0, dp(6));
+        TextView step3 = ui.section("Step 3 · Progress", 14);
         root.addView(step3);
 
         LinearLayout statusRow = new LinearLayout(this);
@@ -298,7 +261,7 @@ public class MainActivity extends Activity {
 
         statusView = new TextView(this);
         statusView.setTextSize(13);
-        statusView.setTextColor(0xff1f2937);
+        statusView.setTextColor(ui.text);
         statusView.setText("Status: not logged in");
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -309,18 +272,21 @@ public class MainActivity extends Activity {
         logView = new TextView(this);
         logView.setTextSize(11);
         logView.setTypeface(Typeface.MONOSPACE);
-        logView.setTextColor(0xff1f2328);
+        logView.setTextColor(ui.text);
         logView.setTextIsSelectable(true);
-        logView.setBackground(cardBg());
+        logView.setBackground(ui.pill(ui.soft, 12, ui.border));
         int logPad = dp(10);
         logView.setPadding(logPad, logPad, logPad, logPad);
         scroll = new ScrollView(this);
         scroll.addView(logView);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        lp.topMargin = dp(4);
         scroll.setLayoutParams(lp);
         root.addView(scroll);
 
+        root.addView(ui.divider());
+        root.addView(ui.bottomNav(this, "projects"));
         return root;
     }
 
@@ -335,22 +301,18 @@ public class MainActivity extends Activity {
     private void styleButton(Button b, boolean primary) {
         b.setAllCaps(false);
         b.setTextSize(14);
-        b.setTextColor(primary ? 0xffffffff : 0xff0969da);
+        b.setTextColor(primary ? ui.onAccent : ui.accent);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(primary ? 0xff1f883d : 0xffffffff);
-        g.setCornerRadius(dp(8));
-        g.setStroke(dp(1), primary ? 0xff1f883d : 0xffd0d7de);
+        g.setColor(primary ? ui.accent : ui.surface);
+        g.setCornerRadius(dp(12));
+        g.setStroke(dp(1), primary ? ui.accent : ui.border);
         b.setBackground(g);
         b.setPadding(dp(12), dp(10), dp(12), dp(10));
         b.setStateListAnimator(null);
     }
 
     private GradientDrawable cardBg() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xffffffff);
-        g.setCornerRadius(dp(10));
-        g.setStroke(dp(1), 0xffd0d7de);
-        return g;
+        return ui.pill(ui.surface, 16, ui.border);
     }
 
     private int dp(int v) {
@@ -426,8 +388,7 @@ public class MainActivity extends Activity {
             loginBox.setVisibility(View.GONE);
         });
         if (prevToken.isEmpty()) {
-            // First sign-in: land in the chat, everything else is one tap away.
-            main.post(() -> startActivity(new Intent(this, ChatActivity.class)));
+            log("Login complete. Pick a ZIP or folder below to build your first APK.");
         }
         ensureRepo();
     }
@@ -937,8 +898,26 @@ public class MainActivity extends Activity {
         toast("APK saved to Downloads");
     }
 
-    private int saveApksFromZip(File zip) throws Exception {
-        int saved = 0;
+    /** Keeps the newest 10 APKs in prefs so Home can offer a one-tap install. */
+    private void recordBuild(String name, String where) {
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("builds", "[]"));
+            JSONObject o = new JSONObject();
+            o.put("name", name);
+            o.put("path", where);
+            o.put("repo", repoFull);
+            o.put("date", new SimpleDateFormat("dd MMM · HH:mm", Locale.US)
+                    .format(new java.util.Date()));
+            JSONArray out = new JSONArray();
+            out.put(o);
+            for (int i = 0; i < arr.length() && i < 9; i++) {
+                out.put(arr.getJSONObject(i));
+            }
+            prefs.edit().putString("builds", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private int saveApksFromZip(File zip) throws Exception {        int saved = 0;
         try (ZipInputStream zis = new ZipInputStream(
                 new BufferedInputStream(new FileInputStream(zip)))) {
             ZipEntry e;
@@ -956,6 +935,7 @@ public class MainActivity extends Activity {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
                 log("Saved " + where);
+                recordBuild(fileName, where);
                 saved++;
             }
         }

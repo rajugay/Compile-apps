@@ -1,0 +1,528 @@
+package com.rajugay.githubbuildagent;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.StatFs;
+import android.provider.MediaStore;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.Locale;
+
+/**
+ * Landing screen: project dashboard, setup health, recent APK builds and the
+ * shared bottom navigation. All data comes from the app's own prefs and the
+ * APKs the builder saved — nothing is faked.
+ */
+public class HomeActivity extends Activity {
+
+    private Ui ui;
+    private SharedPreferences prefs;
+    private LinearLayout content;
+    private ScrollView scroll;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("agent", MODE_PRIVATE);
+        Ui.theme(this);
+        ui = Ui.of(this);
+        setContentView(buildShell());
+        render();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!Ui.isDark(this) != ui.dark) {
+            recreate();
+            return;
+        }
+        render();
+    }
+
+    private View buildShell() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(ui.bg);
+
+        root.addView(header());
+
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(ui.bg);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int p = ui.dp(16);
+        content.setPadding(p, ui.dp(4), p, ui.dp(24));
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(ui.divider());
+        root.addView(ui.bottomNav(this, "home"));
+        return root;
+    }
+
+    private View header() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(ui.bg);
+        bar.setPadding(ui.dp(16), ui.dp(12), ui.dp(10), ui.dp(10));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(ui.text("Anti Gem", 22, ui.text, true));
+
+        String login = prefs.getString("login", "");
+        String sub = login.isEmpty()
+                ? "All-in-one Android dev platform"
+                : "@" + login + " · all-in-one Android dev platform";
+        TextView s = ui.text(sub, 11, ui.muted, false);
+        s.setPadding(0, ui.dp(2), 0, 0);
+        titles.addView(s);
+        bar.addView(titles, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView gear = ui.text("⚙", 20, ui.muted, false);
+        gear.setPadding(ui.dp(10), ui.dp(4), ui.dp(8), ui.dp(4));
+        gear.setOnClickListener(v -> settingsDialog());
+        bar.addView(gear);
+        return bar;
+    }
+
+    /* --------------------------------------------------------------- render */
+
+    private void render() {
+        content.removeAllViews();
+        content.addView(aiCard(), blockLp());
+        content.addView(setupCard(), blockLp());
+        content.addView(quickCard(), blockLp());
+        content.addView(buildsCard(), blockLp());
+    }
+
+    private LinearLayout.LayoutParams blockLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ui.dp(12);
+        return lp;
+    }
+
+    private View aiCard() {
+        LinearLayout card = ui.card();
+        card.setBackground(ui.pill(ui.accentSoft, 18, 0));
+
+        String ocUrl = prefs.getString("oc_url", "").trim();
+        String token = prefs.getString("token", "");
+        String status;
+        int dot;
+        if (!ocUrl.isEmpty()) {
+            status = "OpenCode server · " + ocUrl;
+            dot = ui.green;
+        } else if (!token.isEmpty()) {
+            status = "GitHub Models (API mode) — server not configured";
+            dot = ui.amber;
+        } else {
+            status = "Not configured";
+            dot = ui.red;
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView icon = ui.text("✦", 22, ui.accent, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(ui.pill(ui.dark ? 0xFF0D2A48 : 0xFFB6E3FF, 12, 0));
+        row.addView(icon, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView t = ui.text(ocUrl.isEmpty() ? "AI assistant" : "OpenCode AI", 17, ui.text, true);
+        titles.addView(t);
+        TextView sub = ui.text(status, 11, ui.muted, false);
+        sub.setPadding(0, ui.dp(2), 0, 0);
+        titles.addView(sub);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = ui.dp(12);
+        row.addView(titles, tlp);
+
+        View dotView = new View(this);
+        dotView.setBackground(ui.pill(dot, 10, 0));
+        row.addView(dotView, new LinearLayout.LayoutParams(ui.dp(10), ui.dp(10)));
+        card.addView(row);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = ui.dp(14);
+
+        TextView open = ui.button("Open AI chat", true,
+                () -> startActivity(new Intent(this, ChatActivity.class)));
+        buttons.addView(open, weight(1f, 0));
+
+        TextView conf = ui.button("Server", false,
+                () -> startActivity(providerIntent()));
+        buttons.addView(conf, weight(1f, ui.dp(8)));
+        card.addView(buttons, blp);
+        return card;
+    }
+
+    private Intent providerIntent() {
+        Intent i = new Intent(this, ChatActivity.class);
+        i.putExtra("open_provider", true);
+        return i;
+    }
+
+    private View setupCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.section("Environment", 0));
+
+        String login = prefs.getString("login", "");
+        String token = prefs.getString("token", "");
+        String arch = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown";
+        long freeGb = 0;
+        try {
+            StatFs st = new StatFs(Environment.getDataDirectory().getAbsolutePath());
+            freeGb = st.getAvailableBytes() / (1024L * 1024L * 1024L);
+        } catch (Exception ignored) {}
+
+        card.addView(infoRow("Device", Build.MANUFACTURER + " " + Build.MODEL));
+        card.addView(infoRow("Android", Build.VERSION.RELEASE + " · API " + Build.VERSION.SDK_INT));
+        card.addView(infoRow("Architecture", arch));
+        card.addView(infoRow("Free storage", freeGb + " GB"));
+
+        card.addView(ui.divider());
+        TextView s2 = ui.section("Setup", 12);
+        card.addView(s2);
+
+        card.addView(checkRow("GitHub login", !token.isEmpty(),
+                login.isEmpty() ? "Sign in" : login,
+                () -> startActivity(new Intent(this, MainActivity.class))));
+        card.addView(checkRow("AI provider",
+                !prefs.getString("oc_url", "").trim().isEmpty(),
+                prefs.getString("oc_url", "").trim().isEmpty()
+                        ? "GitHub Models fallback" : "OpenCode server connected",
+                () -> startActivity(providerIntent())));
+        card.addView(checkRow("Termux + opencode CLI", isTermuxInstalled(),
+                isTermuxInstalled() ? "Installed" : "Optional — full local CLI",
+                this::openTermuxSetup));
+        return card;
+    }
+
+    private View infoRow(String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, ui.dp(5), 0, ui.dp(5));
+
+        row.addView(ui.text(label, 13, ui.muted, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = ui.text(value, 13, ui.text, true);
+        v.setGravity(Gravity.END);
+        row.addView(v);
+        return row;
+    }
+
+    private View checkRow(String label, boolean ok, String detail, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, ui.dp(7), 0, ui.dp(7));
+
+        TextView mark = ui.text(ok ? "✓" : "!", 13, ok ? ui.green : ui.amber, true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(ui.pill(ok ? 0x1A1A7F37 : 0x1A9A6700, 8, 0));
+        row.addView(mark, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(ui.text(label, 13, ui.text, true));
+        titles.addView(ui.text(detail, 11, ui.muted, false));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = ui.dp(10);
+        row.addView(titles, tlp);
+
+        TextView go = ui.text("›", 20, ui.muted, false);
+        go.setPadding(ui.dp(8), 0, ui.dp(4), 0);
+        go.setOnClickListener(v -> action.run());
+        row.addView(go);
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    private View quickCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.section("Quick actions", 0));
+        card.addView(tile(R.drawable.ic_projects, "Build APK",
+                "Upload a project, build on Actions",
+                () -> {
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.putExtra("no_auto_github", true);
+                    startActivity(i);
+                }));
+        card.addView(tile(R.drawable.ic_terminal, "Terminal",
+                "On-device shell + Termux/opencode",
+                () -> startActivity(new Intent(this, TerminalActivity.class))));
+        card.addView(tile(R.drawable.ic_github, "GitHub",
+                "Repos, code, Actions, issues, PRs",
+                () -> startActivity(new Intent(this, GitHubActivity.class))));
+        return card;
+    }
+
+    private View tile(int iconRes, String title, String subtitle, Runnable r) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(ui.pill(ui.soft, 12, 0));
+        row.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10));
+
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageResource(iconRes);
+        iv.setColorFilter(ui.accent);
+        row.addView(iv, new LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(ui.text(title, 14, ui.text, true));
+        titles.addView(ui.text(subtitle, 11, ui.muted, false));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = ui.dp(12);
+        row.addView(titles, tlp);
+
+        row.addView(ui.text("›", 20, ui.muted, false));
+        row.setOnClickListener(v -> r.run());
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ui.dp(6);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    /* --------------------------------------------------------------- builds */
+
+    private JSONArray builds() {
+        try {
+            return new JSONArray(prefs.getString("builds", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private View buildsCard() {
+        LinearLayout card = ui.card();
+        card.addView(ui.section("Recent builds", 0));
+
+        JSONArray arr = builds();
+        if (arr.length() == 0) {
+            TextView empty = ui.text("No APKs yet. Projects → select a ZIP or folder → "
+                    + "Upload + Build. The finished APK appears here and in Downloads.",
+                    12, ui.muted, false);
+            card.addView(empty);
+            return card;
+        }
+
+        int shown = Math.min(arr.length(), 3);
+        for (int i = 0; i < shown; i++) {
+            JSONObject b = arr.optJSONObject(i);
+            if (b == null) continue;
+            String name = GitHub.str(b, "name");
+            String when = GitHub.str(b, "date");
+            String path = GitHub.str(b, "path");
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, ui.dp(8), 0, ui.dp(8));
+
+            LinearLayout titles = new LinearLayout(this);
+            titles.setOrientation(LinearLayout.VERTICAL);
+            titles.addView(ui.text(name.isEmpty() ? "APK" : name, 13, ui.text, true));
+            titles.addView(ui.text(when + (path.isEmpty() ? "" : " · " + path),
+                    10, ui.muted, false));
+            row.addView(titles, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView install = ui.text("Install", 12, ui.accent, true);
+            install.setPadding(ui.dp(8), ui.dp(6), ui.dp(4), ui.dp(6));
+            install.setOnClickListener(v -> installApk(name, path));
+            row.addView(install);
+            card.addView(row);
+        }
+        return card;
+    }
+
+    private void installApk(String name, String path) {
+        try {
+            Uri uri = findDownloadedApk(name);
+            if (uri == null && path != null && path.startsWith("/")) {
+                File f = new File(path);
+                if (f.isFile()) {
+                    uri = new Uri.Builder()
+                            .scheme("content")
+                            .authority(ApkProvider.AUTHORITY)
+                            .appendQueryParameter("path", f.getAbsolutePath())
+                            .build();
+                }
+            }
+            if (uri == null) {
+                Toast.makeText(this, "APK not found in Downloads — open Files → Downloads",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Install failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Finds an APK this app saved to Downloads through MediaStore. */
+    private Uri findDownloadedApk(String name) {
+        if (name == null || name.isEmpty()) return null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                ContentResolver cr = getContentResolver();
+                Cursor c = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        new String[]{MediaStore.Downloads._ID},
+                        MediaStore.Downloads.DISPLAY_NAME + "=?",
+                        new String[]{name}, MediaStore.Downloads.DATE_ADDED + " DESC");
+                if (c != null) {
+                    try {
+                        if (c.moveToFirst()) {
+                            long id = c.getLong(0);
+                            return android.content.ContentUris.withAppendedId(
+                                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, id);
+                        }
+                    } finally {
+                        c.close();
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    /* -------------------------------------------------------------- actions */
+
+    private boolean isTermuxInstalled() {
+        try {
+            getPackageManager().getPackageInfo("com.termux", 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void openTermuxSetup() {
+        Intent i = new Intent(this, TerminalActivity.class);
+        i.putExtra("termux_menu", true);
+        startActivity(i);
+    }
+
+    private void settingsDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = ui.dp(18);
+        box.setPadding(p, ui.dp(8), p, ui.dp(8));
+        box.setBackgroundColor(ui.bg);
+
+        TextView theme = ui.button(ui.dark ? "Switch to light theme" : "Switch to dark theme",
+                false, () -> {
+                    prefs.edit().putBoolean("dark", !ui.dark).apply();
+                    recreate();
+                });
+        box.addView(theme);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ui.dp(10);
+
+        TextView provider = ui.button("AI provider & OpenCode server", false,
+                () -> startActivity(providerIntent()));
+        box.addView(provider, lp);
+
+        TextView termux = ui.button("Termux + opencode setup", false,
+                this::openTermuxSetup);
+        box.addView(termux, lp);
+
+        TextView signOut = ui.button("Sign out of GitHub", false,
+                () -> confirmSignOut());
+        box.addView(signOut, lp);
+
+        TextView about = ui.text(aboutText(), 11, ui.muted, false);
+        about.setPadding(0, ui.dp(14), 0, 0);
+        box.addView(about);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Settings")
+                .setView(box)
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private String aboutText() {
+        String version = "?";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {}
+        return "Anti Gem · GitHub + Build v" + version
+                + "\nChat: GitHub Models or your own OpenCode server."
+                + "\nTerminal: on-device shell; opencode CLI via Termux."
+                + "\nBuilds run on GitHub Actions.";
+    }
+
+    private void confirmSignOut() {
+        new AlertDialog.Builder(this)
+                .setTitle("Sign out?")
+                .setMessage("This removes the saved GitHub token from the app. "
+                        + "Repositories and builds on GitHub are not touched.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Sign out", (d, w) -> {
+                    prefs.edit().remove("token").remove("login").remove("repo")
+                            .remove("branch").apply();
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.putExtra("no_auto_github", true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(i);
+                    finish();
+                })
+                .show();
+    }
+
+    private LinearLayout.LayoutParams weight(float w, int leftMargin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, w);
+        lp.leftMargin = leftMargin;
+        return lp;
+    }
+
+    private String gb(long bytes) {
+        return String.format(Locale.US, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+}

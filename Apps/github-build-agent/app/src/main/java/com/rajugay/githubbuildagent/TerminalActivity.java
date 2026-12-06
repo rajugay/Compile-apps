@@ -8,16 +8,19 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -30,21 +33,23 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Small on-device shell plus GitHub shortcuts (newrepo / repos / open).
- * NOTE: opencode itself needs Node.js + Linux and cannot run inside this app;
- * the help text says so honestly.
+ * Real on-device shell (/system/bin/sh) with ANSI colours, command history,
+ * working directory and a Termux bridge for the opencode CLI (Node/Linux
+ * binaries cannot run inside an APK sandbox — Termux is the supported route).
  */
 public class TerminalActivity extends Activity {
 
-    private static final int BG = 0xFFFFFFFF, TEXT = 0xFF1F2328, MUTED = 0xFF656D76,
-            BORDER = 0xFFD0D7DE, ACCENT = 0xFF0969DA, SOFT = 0xFFF6F8FA, RED = 0xFFCF222E,
-            GREEN = 0xFF1A7F37;
+    private static final int TERM_BG = 0xFF0D1117;
+    private static final int TERM_TEXT = 0xFFE6EDF3;
 
     private SharedPreferences prefs;
+    private Ui ui;
     private String token;
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
 
@@ -59,49 +64,58 @@ public class TerminalActivity extends Activity {
     private ScrollView scroll;
     private EditText input;
     private File cwd;
-    private String lastCmd = "";
+    private final List<String> history = new ArrayList<>();
+    private int historyPos = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("agent", MODE_PRIVATE);
         token = prefs.getString("token", "");
+        Ui.theme(this);
+        ui = Ui.of(this);
         cwd = getFilesDir();
-
-        Window w = getWindow();
-        w.setStatusBarColor(BG);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        loadHistory();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(ui.bg);
 
         root.addView(topBar());
-        root.addView(divider());
+        root.addView(ui.divider());
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         output = new TextView(this);
         output.setTypeface(Typeface.MONOSPACE);
         output.setTextSize(12);
-        output.setTextColor(TEXT);
+        output.setTextColor(TERM_TEXT);
+        output.setLineSpacing(ui.dp(2), 1f);
         output.setTextIsSelectable(true);
-        int p = dp(12);
+        int p = ui.dp(12);
         output.setPadding(p, p, p, p);
-        output.setBackgroundColor(SOFT);
+        output.setBackground(ui.pill(TERM_BG, 14, 0));
         scroll.addView(output, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        int m = ui.dp(10);
+        slp.setMargins(m, 0, m, 0);
+        root.addView(scroll, slp);
 
-        root.addView(divider());
+        root.addView(ui.divider());
         root.addView(inputRow());
+        root.addView(ui.bottomNav(this, "terminal"));
 
         setContentView(root);
 
         print("Android shell — " + cwd.getAbsolutePath());
         print("Type `help` for commands, `termux` for Termux + opencode.");
         print("");
+
+        if (getIntent().getBooleanExtra("termux_menu", false)) {
+            output.post(this::termuxMenu);
+        }
     }
 
     @Override
@@ -114,51 +128,57 @@ public class TerminalActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        bar.setBackgroundColor(ui.bg);
+        bar.setPadding(ui.dp(14), ui.dp(8), ui.dp(8), ui.dp(8));
 
-        TextView back = text("‹", 30, ACCENT, false);
-        back.setPadding(dp(10), 0, dp(12), dp(2));
-        back.setOnClickListener(v -> finish());
-        bar.addView(back);
-
-        TextView title = text("Terminal", 18, TEXT, true);
-        bar.addView(title, new LinearLayout.LayoutParams(0,
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(ui.text("Terminal", 18, ui.text, true));
+        TextView sub = ui.text(cwd.getAbsolutePath(), 10, ui.muted, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.START);
+        titles.addView(sub);
+        bar.addView(titles, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView termux = text("Termux", 13, 0xFFFFFFFF, true);
+        TextView termux = ui.text("Termux", 13, 0xFFFFFFFF, true);
         GradientDrawable tg = new GradientDrawable();
         tg.setColor(0xff1f883d);
-        tg.setCornerRadius(dp(8));
+        tg.setCornerRadius(ui.dp(10));
         termux.setBackground(tg);
-        termux.setPadding(dp(12), dp(7), dp(12), dp(7));
+        termux.setPadding(ui.dp(12), ui.dp(7), ui.dp(12), ui.dp(7));
         termux.setOnClickListener(v -> termuxMenu());
         bar.addView(termux);
 
-        TextView clear = text("Clear", 13, ACCENT, true);
-        clear.setPadding(dp(12), dp(6), dp(8), dp(6));
+        TextView clear = ui.text("Clear", 13, ui.accent, true);
+        clear.setPadding(ui.dp(12), ui.dp(6), ui.dp(4), ui.dp(6));
         clear.setOnClickListener(v -> output.setText(""));
         bar.addView(clear);
         return bar;
     }
 
     private View inputRow() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(ui.bg);
+        wrap.setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6));
+
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(8), dp(8), dp(8));
 
-        TextView prompt = text("$", 16, GREEN, true);
-        prompt.setPadding(0, 0, dp(8), 0);
+        TextView prompt = ui.text("$", 16, ui.green, true);
+        prompt.setPadding(0, 0, ui.dp(8), 0);
         row.addView(prompt);
 
         input = new EditText(this);
         input.setHint("command…");
         input.setSingleLine(true);
         input.setTextSize(14);
-        input.setTextColor(TEXT);
-        input.setHintTextColor(MUTED);
-        input.setBackground(inputBg());
-        input.setPadding(dp(12), dp(8), dp(12), dp(8));
+        input.setTextColor(ui.text);
+        input.setHintTextColor(ui.muted);
+        input.setBackground(ui.inputBg());
+        input.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
         input.setTypeface(Typeface.MONOSPACE);
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
         input.setOnEditorActionListener((v, actionId, event) -> {
@@ -171,25 +191,77 @@ public class TerminalActivity extends Activity {
         row.addView(input, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView run = text("Run", 13, 0xFFFFFFFF, true);
+        TextView up = ui.text("↑", 15, ui.muted, true);
+        up.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        up.setOnClickListener(v -> recall(-1));
+        row.addView(up);
+
+        TextView down = ui.text("↓", 15, ui.muted, true);
+        down.setPadding(ui.dp(10), ui.dp(8), ui.dp(4), ui.dp(8));
+        down.setOnClickListener(v -> recall(1));
+        row.addView(down);
+
+        TextView run = ui.text("Run", 13, ui.onAccent, true);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(ACCENT);
-        g.setCornerRadius(dp(8));
+        g.setColor(ui.accent);
+        g.setCornerRadius(ui.dp(10));
         run.setBackground(g);
-        run.setPadding(dp(14), dp(10), dp(14), dp(10));
+        run.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
         run.setOnClickListener(v -> submit());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(8);
+        lp.leftMargin = ui.dp(8);
         row.addView(run, lp);
-        return row;
+
+        wrap.addView(row);
+        return wrap;
+    }
+
+    /* -------------------------------------------------------------- history */
+
+    private void loadHistory() {
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("term_history", "[]"));
+            for (int i = 0; i < arr.length(); i++) history.add(arr.optString(i, ""));
+        } catch (Exception ignored) {}
+        historyPos = history.size();
+    }
+
+    private void saveHistory() {
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < history.size(); i++) arr.put(history.get(i));
+        prefs.edit().putString("term_history", arr.toString()).apply();
+    }
+
+    private void remember(String cmd) {
+        if (cmd.isEmpty()) return;
+        if (history.isEmpty() || !history.get(history.size() - 1).equals(cmd)) {
+            history.add(cmd);
+            while (history.size() > 100) history.remove(0);
+            saveHistory();
+        }
+        historyPos = history.size();
+    }
+
+    private void recall(int dir) {
+        if (history.isEmpty()) return;
+        historyPos += dir;
+        if (historyPos < 0) historyPos = 0;
+        if (historyPos > history.size()) historyPos = history.size();
+        if (historyPos == history.size()) {
+            input.setText("");
+            return;
+        }
+        String cmd = history.get(historyPos);
+        input.setText(cmd);
+        input.setSelection(cmd.length());
     }
 
     private void submit() {
         String cmd = input.getText().toString().trim();
         if (cmd.isEmpty()) return;
         input.setText("");
-        lastCmd = cmd;
+        remember(cmd);
         print("$ " + cmd);
         handle(cmd);
     }
@@ -202,6 +274,7 @@ public class TerminalActivity extends Activity {
             print("  clear                     clear screen");
             print("  pwd / ls / cat / echo     normal shell commands");
             print("  cd <dir>                  change directory");
+            print("  history                   command history");
             print("  newrepo <name> [--public] create a GitHub repo");
             print("  repos                     list your 10 latest repos");
             print("  whoami                    show GitHub login");
@@ -218,6 +291,13 @@ public class TerminalActivity extends Activity {
         }
         if (lower.equals("exit")) {
             finish();
+            return;
+        }
+        if (lower.equals("history")) {
+            for (int i = 0; i < history.size(); i++) {
+                print("  " + (i + 1) + "  " + history.get(i));
+            }
+            print("");
             return;
         }
         if (lower.startsWith("cd ")) {
@@ -254,8 +334,9 @@ public class TerminalActivity extends Activity {
             return;
         }
         if (lower.equals("opencode") || lower.startsWith("opencode ")) {
-            print("opencode is a Linux/Node CLI — it cannot run inside an APK sandbox.");
-            print("Chat tab uses GitHub Models instead. For full opencode, use Termux/PC.");
+            print("opencode CLI needs Node.js on Linux — an APK sandbox cannot run it.");
+            print("Use `termux` here to install the native opencode in Termux, or point");
+            print("the AI tab at `opencode serve` running on your PC (⚙ → OpenCode server).");
             print("");
             return;
         }
@@ -295,7 +376,7 @@ public class TerminalActivity extends Activity {
 
     private void createRepo(String args) {
         if (token.isEmpty()) {
-            print("Login on the Builder tab first.");
+            print("Login on the Projects tab first.");
             print("");
             return;
         }
@@ -336,7 +417,7 @@ public class TerminalActivity extends Activity {
 
     private void listRepos() {
         if (token.isEmpty()) {
-            print("Login on the Builder tab first.");
+            print("Login on the Projects tab first.");
             print("");
             return;
         }
@@ -345,7 +426,8 @@ public class TerminalActivity extends Activity {
             try {
                 GitHub.Resp r = GitHub.get("/user/repos?per_page=10&sort=updated", token);
                 if (!r.ok()) {
-                    sb.append("failed: HTTP ").append(r.code).append(" ").append(shortMsg(r.body));
+                    sb.append("failed: HTTP ").append(r.code).append(" ")
+                            .append(shortMsg(r.body));
                 } else {
                     JSONArray arr = new JSONArray(r.body);
                     for (int i = 0; i < arr.length(); i++) {
@@ -500,34 +582,95 @@ public class TerminalActivity extends Activity {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
+    /* ------------------------------------------------------------- ANSI text */
+
     private void print(String s) {
-        output.append(s + "\n");
+        appendAnsi(s);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 
-    private View divider() {
-        View v = new View(this);
-        v.setBackgroundColor(BORDER);
-        v.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
-        return v;
+    /** Minimal SGR parser: colours, bold and reset. Unknown escapes are dropped. */
+    private void appendAnsi(String text) {
+        if (text == null) return;
+        text = text.replace("\r\n", "\n").replace("\r", "\n");
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        int fg = TERM_TEXT;
+        int bg = 0;
+        boolean bold = false;
+        int i = 0;
+
+        while (i < text.length()) {
+            int esc = text.indexOf("\u001B[", i);
+            if (esc < 0) {
+                appendRun(sb, text.substring(i), fg, bg, bold);
+                break;
+            }
+            if (esc > i) appendRun(sb, text.substring(i, esc), fg, bg, bold);
+            int m = text.indexOf('m', esc);
+            if (m < 0) {
+                appendRun(sb, text.substring(esc), fg, bg, bold);
+                break;
+            }
+            String codes = text.substring(esc + 2, m);
+            if (codes.isEmpty()) codes = "0";
+            for (String part : codes.split(";")) {
+                int c;
+                try {
+                    c = part.isEmpty() ? 0 : Integer.parseInt(part);
+                } catch (Exception e) {
+                    c = 0;
+                }
+                if (c == 0) {
+                    fg = TERM_TEXT;
+                    bg = 0;
+                    bold = false;
+                } else if (c == 1) {
+                    bold = true;
+                } else if (c == 22) {
+                    bold = false;
+                } else if (c == 39) {
+                    fg = TERM_TEXT;
+                } else if (c == 49) {
+                    bg = 0;
+                } else if (c >= 30 && c <= 37) {
+                    fg = ansiColor(c - 30, false);
+                } else if (c >= 90 && c <= 97) {
+                    fg = ansiColor(c - 90, true);
+                } else if (c >= 40 && c <= 47) {
+                    bg = ansiColor(c - 40, false);
+                } else if (c >= 100 && c <= 107) {
+                    bg = ansiColor(c - 100, true);
+                }
+            }
+            i = m + 1;
+        }
+        output.append(sb);
     }
 
-    private GradientDrawable inputBg() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFFFFFF);
-        g.setCornerRadius(dp(8));
-        g.setStroke(dp(1), BORDER);
-        return g;
+    private int ansiColor(int index, boolean bright) {
+        int[] normal = {0xFF484F58, 0xFFFF7B72, 0xFF3FB950, 0xFFD29922,
+                0xFF58A6FF, 0xFFD2A8FF, 0xFF56D4DD, 0xFFB1BAC4};
+        int[] light = {0xFF6E7681, 0xFFFFA198, 0xFF56D364, 0xFFE3B341,
+                0xFF79C0FF, 0xFFE2C5FF, 0xFF76E3EA, 0xFFF0F6FC};
+        int[] table = bright ? light : normal;
+        return table[Math.max(0, Math.min(index, table.length - 1))];
     }
 
-    private TextView text(String s, float sp, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s == null ? "" : s);
-        t.setTextSize(sp);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        return t;
+    private void appendRun(SpannableStringBuilder sb, String t, int fg, int bg, boolean bold) {
+        if (t.isEmpty()) return;
+        int start = sb.length();
+        sb.append(t);
+        int end = sb.length();
+        sb.setSpan(new ForegroundColorSpan(fg), start, end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (bg != 0) {
+            sb.setSpan(new BackgroundColorSpan(bg), start, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (bold) {
+            sb.setSpan(new StyleSpan(Typeface.BOLD), start, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
     }
 
     private int dp(int v) {

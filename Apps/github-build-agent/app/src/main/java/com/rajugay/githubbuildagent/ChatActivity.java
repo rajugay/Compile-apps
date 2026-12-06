@@ -34,9 +34,7 @@ import java.util.concurrent.Executors;
  */
 public class ChatActivity extends Activity {
 
-    private static final int BG = 0xFFFFFFFF, TEXT = 0xFF1F2328, MUTED = 0xFF656D76,
-            BORDER = 0xFFD0D7DE, ACCENT = 0xFF0969DA, SOFT = 0xFFF6F8FA,
-            USER_BG = 0xFFDDF4FF;
+    private int BG, TEXT, MUTED, BORDER, ACCENT, SOFT, USER_BG;
     private static final String MODELS_URL =
             "https://models.github.ai/inference/chat/completions";
     private static final String SYSTEM_PROMPT =
@@ -47,6 +45,7 @@ public class ChatActivity extends Activity {
     private SharedPreferences prefs;
     private String token;
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
+    private Ui ui;
 
     private LinearLayout messages;
     private ScrollView scroll;
@@ -64,10 +63,10 @@ public class ChatActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("agent", MODE_PRIVATE);
         token = prefs.getString("token", "");
-
-        Window w = getWindow();
-        w.setStatusBarColor(BG);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        Ui.theme(this);
+        ui = Ui.of(this);
+        BG = ui.bg; TEXT = ui.text; MUTED = ui.muted; BORDER = ui.border;
+        ACCENT = ui.accent; SOFT = ui.soft; USER_BG = ui.userBg;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -75,16 +74,10 @@ public class ChatActivity extends Activity {
         root.addView(topBar());
         root.addView(divider());
 
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(body, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        body.addView(sideRail());
-
         LinearLayout chat = new LinearLayout(this);
         chat.setOrientation(LinearLayout.VERTICAL);
-        body.addView(chat, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        root.addView(chat, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         chat.addView(modelRow());
         chat.addView(divider());
@@ -103,10 +96,17 @@ public class ChatActivity extends Activity {
         chat.addView(divider());
         chat.addView(inputRow());
 
+        root.addView(divider());
+        root.addView(ui.bottomNav(this, "ai"));
+
         setContentView(root);
 
         loadSessions();
         renderCurrent();
+
+        if (getIntent().getBooleanExtra("open_provider", false)) {
+            messages.post(this::providerDialog);
+        }
     }
 
     @Override
@@ -178,7 +178,7 @@ public class ChatActivity extends Activity {
 
         JSONArray saved = s.optJSONArray("messages");
         if (saved == null || saved.length() == 0) {
-            addBubble("Assistant", "Hi! GitHub Models se connected hoon. "
+            addBubble("Assistant", "AI ready. Default provider GitHub Models hai; ⚙ me apna OpenCode server URL daalo to literal opencode chalta hai. "
                     + "Coding, GitHub ya Android build ka kuch bhi poocho.\n\n"
                     + "Slash commands: /repo <name> [public], /repos, /runs <owner/repo>, /help",
                     false, false);
@@ -237,7 +237,8 @@ public class ChatActivity extends Activity {
         menu.setOnClickListener(v -> openSessions());
         bar.addView(menu);
 
-        titleView = text("opencode", 17, TEXT, true);
+        titleView = text(prefs.getString("oc_url", "").trim().isEmpty() ? "AI chat" : "opencode",
+                17, TEXT, true);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(titleView, new LinearLayout.LayoutParams(0,
@@ -247,6 +248,15 @@ public class ChatActivity extends Activity {
         spinner.setIndeterminate(true);
         spinner.setVisibility(View.GONE);
         bar.addView(spinner, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        TextView plus = text("+", 21, MUTED, false);
+        plus.setPadding(dp(10), 0, dp(4), dp(2));
+        plus.setOnClickListener(v -> {
+            persist();
+            newSession(true);
+            renderCurrent();
+        });
+        bar.addView(plus);
 
         TextView settings = text("⚙", 17, MUTED, false);
         settings.setPadding(dp(10), dp(4), dp(8), dp(4));
@@ -307,8 +317,25 @@ public class ChatActivity extends Activity {
         row.addView(text("Model", 11, MUTED, false));
 
         modelSpinner = new Spinner(this);
-        ArrayAdapter<String> ad = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, modelList());
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_dropdown_item, modelList()) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView v = (TextView) super.getView(position, convertView, parent);
+                v.setTextColor(TEXT);
+                v.setTextSize(13);
+                return v;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                TextView v = (TextView) super.getDropDownView(position, convertView, parent);
+                v.setTextColor(TEXT);
+                v.setBackgroundColor(SOFT);
+                v.setPadding(dp(12), dp(10), dp(12), dp(10));
+                return v;
+            }
+        };
         modelSpinner.setAdapter(ad);
         modelSpinner.setPadding(0, 0, 0, 0);
         modelSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -389,8 +416,9 @@ public class ChatActivity extends Activity {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
         boolean ocMode = !prefs.getString("oc_url", "").trim().isEmpty();
-        if (!text.startsWith("/") && token.isEmpty() && !ocMode) {
-            toast("Login on the Builder tab first");
+        boolean hasKey = !token.isEmpty() || !prefs.getString("ai_key", "").trim().isEmpty();
+        if (!text.startsWith("/") && !hasKey && !ocMode) {
+            toast("Add a GitHub token or an API key in ⚙ first");
             return;
         }
         input.setText("");
@@ -409,6 +437,7 @@ public class ChatActivity extends Activity {
         }
 
         spinner.setVisibility(View.VISIBLE);
+        final TextView bubble = addBubble("Assistant", "…", false, false);
 
         final String model = prefs.getString("ai_model",
                 String.valueOf(modelSpinner.getSelectedItem()));
@@ -424,38 +453,68 @@ public class ChatActivity extends Activity {
                 req.put("model", model);
                 req.put("messages", msgs);
                 req.put("max_tokens", 900);
+                req.put("stream", true);
 
                 String endpoint = prefs.getString("ai_url", MODELS_URL);
                 String key = prefs.getString("ai_key", "");
                 if (key.isEmpty()) key = token;
 
-                GitHub.Resp r = GitHub.absolute(endpoint, "POST", key, req.toString());
-                String replyText;
-                if (r.ok()) {
-                    String parsed;
-                    try {
-                        parsed = new JSONObject(r.body).getJSONArray("choices")
-                                .getJSONObject(0).getJSONObject("message")
-                                .getString("content");
-                    } catch (Exception e) {
-                        parsed = r.body.trim();
-                    }
-                    replyText = parsed;
+                String replyText = null;
+
+                // 1) Streaming request (OpenAI-compatible SSE).
+                GitHub.StreamResult sr = null;
+                try {
+                    sr = GitHub.streamPost(endpoint, key, req.toString(),
+                            full -> runOnUiThread(() -> bubble.setText(full)));
+                } catch (Exception ignored) {}
+
+                if (sr != null && sr.code >= 200 && sr.code < 300 && !sr.text.isEmpty()) {
+                    replyText = sr.text;
+                } else if (sr != null && sr.code >= 400 && !sr.text.isEmpty()) {
+                    replyText = errorText(new GitHub.Resp(sr.code, sr.text));
                 } else {
-                    replyText = errorText(r);
+                    // 2) Fallback: provider ignored streaming.
+                    GitHub.Resp r = GitHub.absolute(endpoint, "POST", key, req.toString());
+                    if (r.ok()) {
+                        String parsed;
+                        try {
+                            parsed = new JSONObject(r.body).getJSONArray("choices")
+                                    .getJSONObject(0).getJSONObject("message")
+                                    .getString("content");
+                        } catch (Exception e) {
+                            parsed = r.body.trim();
+                        }
+                        replyText = parsed;
+                    } else {
+                        replyText = errorText(r);
+                    }
                 }
+
                 final String reply = replyText;
                 runOnUiThread(() -> {
                     spinner.setVisibility(View.GONE);
-                    addBubble("Assistant", reply, false, true);
+                    bubble.setText(reply);
+                    saveAssistant(reply);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     spinner.setVisibility(View.GONE);
-                    addBubble("Assistant", "Network error: " + e.getMessage(), false, true);
+                    bubble.setText("Network error: " + e.getMessage());
+                    saveAssistant("Network error: " + e.getMessage());
                 });
             }
         });
+    }
+
+    /** Stores an assistant message appended outside addBubble (streaming). */
+    private void saveAssistant(String text) {
+        try {
+            JSONObject m = new JSONObject();
+            m.put("role", "assistant");
+            m.put("content", text);
+            history.put(m);
+            persist();
+        } catch (Exception ignored) {}
     }
 
     /** Literal OpenCode: POST /session then /session/:id/message on the user's server. */
@@ -778,7 +837,7 @@ public class ChatActivity extends Activity {
 
     /* -------------------------------------------------------------- bubbles */
 
-    private void addBubble(String who, String text, boolean mine, boolean save) {
+    private TextView addBubble(String who, String text, boolean mine, boolean save) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(mine ? Gravity.END : Gravity.START);
@@ -786,9 +845,9 @@ public class ChatActivity extends Activity {
         LinearLayout bubble = new LinearLayout(this);
         bubble.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(mine ? USER_BG : 0xFFFFFFFF);
-        g.setCornerRadius(dp(12));
-        g.setStroke(dp(1), mine ? 0xFFB6E3FF : BORDER);
+        g.setColor(mine ? USER_BG : ui.surface);
+        g.setCornerRadius(dp(14));
+        g.setStroke(dp(1), mine ? (ui.dark ? 0xFF1F6FEB : 0xFFB6E3FF) : BORDER);
         bubble.setBackground(g);
         int p = dp(10);
         bubble.setPadding(p, p, p, p);
@@ -828,6 +887,7 @@ public class ChatActivity extends Activity {
                 persist();
             } catch (Exception ignored) {}
         }
+        return body;
     }
 
     private String errorText(GitHub.Resp r) {
@@ -866,11 +926,7 @@ public class ChatActivity extends Activity {
     }
 
     private GradientDrawable inputBg() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFFFFFF);
-        g.setCornerRadius(dp(10));
-        g.setStroke(dp(1), BORDER);
-        return g;
+        return ui.inputBg();
     }
 
     private TextView text(String s, float sp, int color, boolean bold) {

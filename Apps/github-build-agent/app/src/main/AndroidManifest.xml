@@ -18,7 +18,7 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:exported="true"
             android:label="@string/app_name">
             <intent-filter>
@@ -28,22 +28,33 @@
         </activity>
 
         <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:label="Projects"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".GitHubActivity"
             android:exported="false"
-            android:label="GitHub"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:label="GitHub" />
 
         <activity
             android:name=".ChatActivity"
             android:exported="false"
-            android:label="Chat"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:label="AI"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".TerminalActivity"
             android:exported="false"
             android:label="Terminal"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:windowSoftInputMode="adjustResize" />
+
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="com.rajugay.githubbuildagent.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

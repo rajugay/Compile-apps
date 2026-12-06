@@ -43,15 +43,8 @@ import java.util.concurrent.Executors;
  */
 public class GitHubActivity extends Activity {
 
-    private static final int BG = 0xFFFFFFFF;
-    private static final int TEXT = 0xFF1F2328;
-    private static final int MUTED = 0xFF656D76;
-    private static final int BORDER = 0xFFD0D7DE;
-    private static final int ACCENT = 0xFF0969DA;
-    private static final int GREEN = 0xFF1A7F37;
-    private static final int RED = 0xFFCF222E;
-    private static final int AMBER = 0xFF9A6700;
-    private static final int SOFT = 0xFFF6F8FA;
+    private int BG, TEXT, MUTED, BORDER, ACCENT, GREEN, RED, AMBER, SOFT;
+    private Ui ui;
 
     private SharedPreferences prefs;
     private String token;
@@ -78,10 +71,11 @@ public class GitHubActivity extends Activity {
         prefs = getSharedPreferences("agent", MODE_PRIVATE);
         token = prefs.getString("token", "");
         login = prefs.getString("login", "");
-
-        Window w = getWindow();
-        w.setStatusBarColor(BG);
-        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        Ui.theme(this);
+        ui = Ui.of(this);
+        BG = ui.bg; TEXT = ui.text; MUTED = ui.muted; BORDER = ui.border;
+        ACCENT = ui.accent; GREEN = ui.green; RED = ui.red; AMBER = ui.amber;
+        SOFT = ui.soft;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -104,7 +98,7 @@ public class GitHubActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         root.addView(buildDivider());
-        root.addView(buildBottomBar());
+        root.addView(ui.bottomNav(this, "github"));
 
         setContentView(root);
 
@@ -232,11 +226,15 @@ public class GitHubActivity extends Activity {
         setScreen("GitHub", null);
         LinearLayout c = card();
         c.addView(text("Not signed in", 17, TEXT, true));
-        TextView p = text("Sign in on the Builder tab first. Your token stays on this phone.",
+        TextView p = text("Sign in on the Projects tab first. Your token stays on this phone.",
                 13, MUTED, false);
         p.setPadding(0, dp(6), 0, dp(12));
         c.addView(p);
-        c.addView(action("Open Builder", true, this::finish));
+        c.addView(action("Open Projects", true, () -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.putExtra("no_auto_github", true);
+            startActivity(i);
+        }));
         content.addView(c);
     }
 
@@ -1026,7 +1024,7 @@ public class GitHubActivity extends Activity {
     }
 
     private TextView tab(String label, boolean selected, Runnable r) {
-        TextView t = text(label, 13, selected ? 0xFFFFFFFF : TEXT, selected);
+        TextView t = text(label, 13, selected ? ui.onAccent : TEXT, selected);
         GradientDrawable g = new GradientDrawable();
         g.setColor(selected ? ACCENT : SOFT);
         g.setCornerRadius(dp(16));
@@ -1042,9 +1040,9 @@ public class GitHubActivity extends Activity {
     }
 
     private TextView action(String label, boolean primary, Runnable r) {
-        TextView t = text(label, 13, primary ? 0xFFFFFFFF : (label.contains("Merge") ? RED : ACCENT), true);
+        TextView t = text(label, 13, primary ? ui.onAccent : (label.contains("Merge") ? RED : ACCENT), true);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(primary ? (label.contains("Merge") ? RED : ACCENT) : 0xFFFFFFFF);
+        g.setColor(primary ? (label.contains("Merge") ? RED : ACCENT) : ui.surface);
         g.setCornerRadius(dp(8));
         g.setStroke(dp(1), primary ? (label.contains("Merge") ? RED : ACCENT) : BORDER);
         t.setBackground(g);
@@ -1062,8 +1060,8 @@ public class GitHubActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFFFFFF);
-        g.setCornerRadius(dp(10));
+        g.setColor(ui.surface);
+        g.setCornerRadius(dp(14));
         g.setStroke(dp(1), BORDER);
         l.setBackground(g);
         int p = dp(14);
@@ -1076,11 +1074,7 @@ public class GitHubActivity extends Activity {
     }
 
     private GradientDrawable inputBg() {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFFFFFF);
-        g.setCornerRadius(dp(8));
-        g.setStroke(dp(1), BORDER);
-        return g;
+        return ui.inputBg();
     }
 
     private GradientDrawable listRowBg() {
