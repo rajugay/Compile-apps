@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -193,8 +194,26 @@ public final class Ui {
         return bar;
     }
 
-    private View tab(Activity a, String label, int icon, boolean active, Class<?> target) {
-        LinearLayout col = new LinearLayout(a);
+    /**
+     * Hides the bottom bar while the soft keyboard is open so the content does
+     * not jump twice (IME resize + nav bar). Restores it when the IME closes.
+     */
+    public void hideNavWithKeyboard(final View root, final View nav, final Runnable onImeClosed) {
+        final boolean[] wasOpen = {false};
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            Rect frame = new Rect();
+            root.getWindowVisibleDisplayFrame(frame);
+            int screenHeight = root.getRootView().getHeight();
+            int hidden = screenHeight - frame.bottom;
+            boolean open = hidden > dp(120);
+            if (open == wasOpen[0]) return;
+            wasOpen[0] = open;
+            nav.setVisibility(open ? View.GONE : View.VISIBLE);
+            if (onImeClosed != null) onImeClosed.run();
+        });
+    }
+
+    private View tab(Activity a, String label, int icon, boolean active, Class<?> target) {        LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
         col.setPadding(0, dp(2), 0, dp(2));

@@ -63,6 +63,7 @@ public class TerminalActivity extends Activity {
     private TextView output;
     private ScrollView scroll;
     private EditText input;
+    private View navBar;
     private File cwd;
     private final List<String> history = new ArrayList<>();
     private int historyPos = 0;
@@ -105,9 +106,12 @@ public class TerminalActivity extends Activity {
 
         root.addView(ui.divider());
         root.addView(inputRow());
-        root.addView(ui.bottomNav(this, "terminal"));
+        navBar = ui.bottomNav(this, "terminal");
+        root.addView(navBar);
 
         setContentView(root);
+        ui.hideNavWithKeyboard(root, navBar,
+                () -> scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)));
 
         print("Android shell — " + cwd.getAbsolutePath());
         print("Type `help` for commands, `termux` for Termux + opencode.");

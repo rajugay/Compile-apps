@@ -52,6 +52,9 @@ public class ChatActivity extends Activity {
     private EditText input;
     private ProgressBar spinner;
     private Spinner modelSpinner;
+    private View navBar;
+    private long lastScrollAt;
+    private long lastDeltaAt;
 
     private final JSONArray history = new JSONArray();
     private JSONArray sessions = new JSONArray();
@@ -97,9 +100,11 @@ public class ChatActivity extends Activity {
         chat.addView(inputRow());
 
         root.addView(divider());
-        root.addView(ui.bottomNav(this, "ai"));
+        navBar = ui.bottomNav(this, "ai");
+        root.addView(navBar);
 
         setContentView(root);
+        ui.hideNavWithKeyboard(root, navBar, () -> scrollToBottom(true));
 
         loadSessions();
         renderCurrent();
@@ -194,7 +199,7 @@ public class ChatActivity extends Activity {
                 history.put(m);
             } catch (Exception ignored) {}
         }
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        scrollToBottom(true);
     }
 
     private void openSessions() {
@@ -464,8 +469,13 @@ public class ChatActivity extends Activity {
                 // 1) Streaming request (OpenAI-compatible SSE).
                 GitHub.StreamResult sr = null;
                 try {
-                    sr = GitHub.streamPost(endpoint, key, req.toString(),
-                            full -> runOnUiThread(() -> bubble.setText(full)));
+                    sr = GitHub.streamPost(endpoint, key, req.toString(), full -> runOnUiThread(() -> {
+                        long now = System.currentTimeMillis();
+                        if (now - lastDeltaAt < 90) return;
+                        lastDeltaAt = now;
+                        bubble.setText(full);
+                        scrollToBottom(false);
+                    }));
                 } catch (Exception ignored) {}
 
                 if (sr != null && sr.code >= 200 && sr.code < 300 && !sr.text.isEmpty()) {
@@ -867,7 +877,7 @@ public class ChatActivity extends Activity {
         row.addView(bubble, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         messages.addView(row);
-        messages.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        scrollToBottom(false);
 
         if (save) {
             try {
@@ -888,6 +898,22 @@ public class ChatActivity extends Activity {
             } catch (Exception ignored) {}
         }
         return body;
+    }
+
+    /** Scrolls only when the user is already near the bottom (or when forced). */
+    private void scrollToBottom(boolean force) {
+        if (scroll == null) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - lastScrollAt < 220) return;
+        lastScrollAt = now;
+        scroll.post(() -> {
+            View child = scroll.getChildAt(0);
+            if (child == null) return;
+            int distance = child.getBottom() - (scroll.getHeight() + scroll.getScrollY());
+            if (force || distance < dp(160)) {
+                scroll.fullScroll(View.FOCUS_DOWN);
+            }
+        });
     }
 
     private String errorText(GitHub.Resp r) {
