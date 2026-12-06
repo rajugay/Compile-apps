@@ -77,8 +77,7 @@ public class GitHubActivity extends Activity {
         ACCENT = ui.accent; GREEN = ui.green; RED = ui.red; AMBER = ui.amber;
         SOFT = ui.soft;
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout root = new Ui.SwipeRoot(this, "github");
         root.setBackgroundColor(BG);
         root.setFitsSystemWindows(true);
 
@@ -165,35 +164,6 @@ public class GitHubActivity extends Activity {
         bar.addView(spinner, sp);
 
         return bar;
-    }
-
-    private View buildBottomBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(BG);
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
-
-        bar.addView(navItem("Repos", this::showHome));
-        bar.addView(navItem("Chat", () -> startActivity(new Intent(this, ChatActivity.class))));
-        bar.addView(navItem("Terminal", () -> startActivity(new Intent(this, TerminalActivity.class))));
-        bar.addView(navItem("Builder", () -> {
-            Intent i = new Intent(this, MainActivity.class);
-            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            i.putExtra("no_auto_github", true);
-            startActivity(i);
-            finish();
-        }));
-        return bar;
-    }
-
-    private TextView navItem(String label, Runnable r) {
-        TextView t = text(label, 12, ACCENT, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(10), 0, dp(10));
-        t.setOnClickListener(v -> r.run());
-        t.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return t;
     }
 
     private View buildDivider() {

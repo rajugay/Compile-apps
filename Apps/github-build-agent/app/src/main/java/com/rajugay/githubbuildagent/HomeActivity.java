@@ -72,7 +72,9 @@ public class HomeActivity extends Activity {
 
     private void renderIfChanged() {
         String sig = prefs.getString("token", "") + "|" + prefs.getString("login", "")
-                + "|" + prefs.getString("builds", "") + "|" + prefs.getString("oc_url", "");
+                + "|" + prefs.getString("builds", "") + "|" + prefs.getString("oc_url", "")
+                + "|" + prefs.getString("oc_state", "") + "|" + prefs.getString("ai_model", "")
+                + "|" + prefs.getString("oc_model", "");
         if (sig.equals(lastSignature)) return;
         try {
             render();
@@ -100,8 +102,7 @@ public class HomeActivity extends Activity {
     }
 
     private View buildShell() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout root = new Ui.SwipeRoot(this, "home");
         root.setBackgroundColor(ui.bg);
 
         root.addView(header());
@@ -155,10 +156,11 @@ public class HomeActivity extends Activity {
 
     private void render() {
         content.removeAllViews();
-        content.addView(aiCard(), blockLp());
-        content.addView(setupCard(), blockLp());
-        content.addView(quickCard(), blockLp());
-        content.addView(buildsCard(), blockLp());
+        View[] cards = {aiCard(), setupCard(), quickCard(), buildsCard()};
+        for (int i = 0; i < cards.length; i++) {
+            content.addView(cards[i], blockLp());
+            ui.animateIn(cards[i], i);
+        }
     }
 
     private LinearLayout.LayoutParams blockLp() {
@@ -174,11 +176,23 @@ public class HomeActivity extends Activity {
 
         String ocUrl = prefs.getString("oc_url", "").trim();
         String token = prefs.getString("token", "");
+        String ocState = prefs.getString("oc_state", "unconfigured");
         String status;
         int dot;
         if (!ocUrl.isEmpty()) {
-            status = "OpenCode server · " + ocUrl;
-            dot = ui.green;
+            if ("online".equals(ocState)) {
+                status = "OpenCode server · ONLINE";
+                dot = ui.green;
+            } else if ("offline".equals(ocState)) {
+                status = "OpenCode server · OFFLINE";
+                dot = ui.red;
+            } else if ("checking".equals(ocState)) {
+                status = "OpenCode server · checking…";
+                dot = ui.amber;
+            } else {
+                status = "OpenCode server · stopped";
+                dot = ui.amber;
+            }
         } else if (!token.isEmpty()) {
             status = "GitHub Models (API mode) — server not configured";
             dot = ui.amber;
@@ -261,15 +275,34 @@ public class HomeActivity extends Activity {
         card.addView(checkRow("GitHub login", !token.isEmpty(),
                 login.isEmpty() ? "Sign in" : login,
                 () -> startActivity(new Intent(this, MainActivity.class))));
-        card.addView(checkRow("AI provider",
-                !prefs.getString("oc_url", "").trim().isEmpty(),
-                prefs.getString("oc_url", "").trim().isEmpty()
-                        ? "GitHub Models fallback" : "OpenCode server connected",
-                () -> startActivity(providerIntent())));
-        card.addView(checkRow("Termux + opencode CLI", isTermuxInstalled(),
-                isTermuxInstalled() ? "Installed" : "Optional — full local CLI",
-                this::openTermuxSetup));
+
+        String ocUrl = prefs.getString("oc_url", "").trim();
+        String ocState = prefs.getString("oc_state", "unconfigured");
+        boolean aiReady = !token.isEmpty() || !ocUrl.isEmpty();
+        String aiDetail;
+        if (!ocUrl.isEmpty()) {
+            if ("online".equals(ocState)) aiDetail = "OpenCode server · ONLINE";
+            else if ("offline".equals(ocState)) aiDetail = "OpenCode server · OFFLINE";
+            else if ("stopped".equals(ocState)) aiDetail = "OpenCode server · stopped";
+            else aiDetail = "OpenCode server · " + ocState;
+        } else if (!token.isEmpty()) {
+            aiDetail = "GitHub Models · API mode";
+        } else {
+            aiDetail = "Not configured";
+        }
+        card.addView(checkRow("AI backend", aiReady, aiDetail, this::openProvider));
+
+        card.addView(checkRow("Build pipeline", true, "GitHub Actions · remote",
+                () -> {
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.putExtra("no_auto_github", true);
+                    startActivity(i);
+                }));
         return card;
+    }
+
+    private void openProvider() {
+        startActivity(providerIntent());
     }
 
     private View infoRow(String label, String value) {
@@ -323,9 +356,9 @@ public class HomeActivity extends Activity {
                     i.putExtra("no_auto_github", true);
                     startActivity(i);
                 }));
-        card.addView(tile(R.drawable.ic_terminal, "Terminal",
-                "On-device shell + Termux/opencode",
-                () -> startActivity(new Intent(this, TerminalActivity.class))));
+        card.addView(tile(R.drawable.ic_ai, "AI chat",
+                "OpenCode server or GitHub Models",
+                () -> startActivity(new Intent(this, ChatActivity.class))));
         card.addView(tile(R.drawable.ic_github, "GitHub",
                 "Repos, code, Actions, issues, PRs",
                 () -> startActivity(new Intent(this, GitHubActivity.class))));
@@ -355,6 +388,7 @@ public class HomeActivity extends Activity {
 
         row.addView(ui.text("›", 20, ui.muted, false));
         row.setOnClickListener(v -> r.run());
+        Ui.pressable(row);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -471,21 +505,6 @@ public class HomeActivity extends Activity {
 
     /* -------------------------------------------------------------- actions */
 
-    private boolean isTermuxInstalled() {
-        try {
-            getPackageManager().getPackageInfo("com.termux", 0);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    private void openTermuxSetup() {
-        Intent i = new Intent(this, TerminalActivity.class);
-        i.putExtra("termux_menu", true);
-        startActivity(i);
-    }
-
     private void settingsDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -506,10 +525,6 @@ public class HomeActivity extends Activity {
         TextView provider = ui.button("AI provider & OpenCode server", false,
                 () -> startActivity(providerIntent()));
         box.addView(provider, lp);
-
-        TextView termux = ui.button("Termux + opencode setup", false,
-                this::openTermuxSetup);
-        box.addView(termux, lp);
 
         TextView signOut = ui.button("Sign out of GitHub", false,
                 () -> confirmSignOut());
@@ -532,9 +547,9 @@ public class HomeActivity extends Activity {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception ignored) {}
         return "Anti Gem · GitHub + Build v" + version
-                + "\nChat: GitHub Models or your own OpenCode server."
-                + "\nTerminal: on-device shell; opencode CLI via Termux."
-                + "\nBuilds run on GitHub Actions.";
+                + "\nAI: GitHub Models or your own OpenAI-compatible API."
+                + "\nOpenCode: connect to an `opencode serve` instance over HTTP."
+                + "\nBuilds run remotely on GitHub Actions.";
     }
 
     private void confirmSignOut() {

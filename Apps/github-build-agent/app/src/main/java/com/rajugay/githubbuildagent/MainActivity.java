@@ -125,8 +125,7 @@ public class MainActivity extends Activity {
     /* ------------------------------------------------------------------ UI */
 
     private View buildUi() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout root = new Ui.SwipeRoot(this, "projects");
         int pad = dp(14);
         root.setPadding(pad, pad, pad, 0);
         root.setBackgroundColor(ui.bg);

@@ -5,11 +5,6 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
-    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
-
-    <queries>
-        <package android:name="com.termux" />
-    </queries>
 
     <application
         android:allowBackup="false"
@@ -44,12 +39,6 @@
             android:name=".ChatActivity"
             android:exported="false"
             android:label="AI"
-            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
-
-        <activity
-            android:name=".TerminalActivity"
-            android:exported="false"
-            android:label="Terminal"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
 
         <provider

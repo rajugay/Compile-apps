@@ -6,19 +6,28 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 /**
  * One design system for the whole app: palette (light/dark), cards, buttons,
- * section labels and the shared bottom navigation.
+ * section labels, the shared bottom navigation and the native animations used
+ * by every screen.
  *
  * Every screen builds its views in code, so this class is the only place
  * colours, corner radii and nav items are defined.
@@ -30,6 +39,12 @@ public final class Ui {
 
     public final int bg, surface, soft, text, muted, border, accent, accentSoft,
             onAccent, green, red, amber, userBg, inputBg;
+
+    /** Main tab order; swipe direction and activity transitions follow it. */
+    private static final String[] TAB_KEYS = {"home", "ai", "projects", "github"};
+    private static final Class<?>[] TAB_CLASSES = {
+            HomeActivity.class, ChatActivity.class, MainActivity.class, GitHubActivity.class
+    };
 
     public Ui(Context ctx) {
         this.ctx = ctx;
@@ -82,6 +97,8 @@ public final class Ui {
         Window w = a.getWindow();
         w.setStatusBarColor(u.bg);
         w.setNavigationBarColor(u.bg);
+        // Paint the window itself: avoids a white flash when dark mode starts.
+        w.setBackgroundDrawable(new ColorDrawable(u.bg));
         int flags = w.getDecorView().getSystemUiVisibility();
         if (u.dark) {
             flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
@@ -128,7 +145,7 @@ public final class Ui {
         return g;
     }
 
-    /** Rounded primary/secondary button that behaves like a real button. */
+    /** Rounded primary/secondary button that behaves (and animates) like a real button. */
     public TextView button(String label, boolean primary, Runnable onClick) {
         TextView t = text(label, 14, primary ? onAccent : text, true);
         t.setGravity(Gravity.CENTER);
@@ -139,6 +156,7 @@ public final class Ui {
         t.setOnClickListener(v -> onClick.run());
         t.setClickable(true);
         t.setFocusable(true);
+        pressable(t);
         return t;
     }
 
@@ -171,32 +189,93 @@ public final class Ui {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
     }
 
+    /* ----------------------------------------------------------- animations */
+
+    /** Subtle press feedback (scale + fade) that never swallows the click. */
+    public static void pressable(final View v) {
+        v.setOnTouchListener((view, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    view.animate().scaleX(0.96f).scaleY(0.96f).alpha(0.86f)
+                            .setDuration(80).start();
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    view.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(170)
+                            .setInterpolator(new DecelerateInterpolator())
+                            .start();
+                    break;
+                default:
+                    break;
+            }
+            return false;
+        });
+    }
+
+    /** Fade + rise entrance. Keep delays short so scrolling never feels blocked. */
+    public void animateIn(View v, int position) {
+        v.setAlpha(0f);
+        v.setTranslationY(dp(10));
+        v.animate().alpha(1f).translationY(0f)
+                .setStartDelay(Math.min(position, 6) * 30L)
+                .setDuration(230)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+    }
+
     /* ---------------------------------------------------------- bottom nav */
 
-    /** Five-tab navigation shared by every screen. */
+    public static int tabIndex(String key) {
+        for (int i = 0; i < TAB_KEYS.length; i++) {
+            if (TAB_KEYS[i].equals(key)) return i;
+        }
+        return -1;
+    }
+
+    /** Opens a main tab with the Instagram-style horizontal slide in the right direction. */
+    public static void startTab(Activity a, String key) {
+        int i = tabIndex(key);
+        if (i < 0) return;
+        Class<?> target = TAB_CLASSES[i];
+        if (a.getClass() == target) return;
+        Intent in = new Intent(a, target);
+        in.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (target == MainActivity.class) in.putExtra("no_auto_github", true);
+        int current = -1;
+        for (int j = 0; j < TAB_CLASSES.length; j++) {
+            if (a.getClass() == TAB_CLASSES[j]) current = j;
+        }
+        a.startActivity(in);
+        boolean forward = current < 0 || i > current;
+        a.overridePendingTransition(
+                forward ? R.anim.slide_in_right : R.anim.slide_in_left,
+                forward ? R.anim.slide_out_left : R.anim.slide_out_right);
+    }
+
+    /** Four-tab navigation shared by every screen. */
     public View bottomNav(Activity a, String active) {
         LinearLayout bar = new LinearLayout(a);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(surface);
         bar.setPadding(dp(4), dp(6), dp(4), dp(6));
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setElevation(dp(8));
 
         bar.addView(tab(a, "Home", R.drawable.ic_home,
-                "home".equals(active), HomeActivity.class));
+                "home".equals(active), "home"));
         bar.addView(tab(a, "AI", R.drawable.ic_ai,
-                "ai".equals(active), ChatActivity.class));
-        bar.addView(tab(a, "Terminal", R.drawable.ic_terminal,
-                "terminal".equals(active), TerminalActivity.class));
+                "ai".equals(active), "ai"));
         bar.addView(tab(a, "Projects", R.drawable.ic_projects,
-                "projects".equals(active), MainActivity.class));
+                "projects".equals(active), "projects"));
         bar.addView(tab(a, "GitHub", R.drawable.ic_github,
-                "github".equals(active), GitHubActivity.class));
+                "github".equals(active), "github"));
         return bar;
     }
 
     /**
-     * Hides the bottom bar while the soft keyboard is open so the content does
-     * not jump twice (IME resize + nav bar). Restores it when the IME closes.
+     * Kept for callers that still want keyboard-aware hiding; unused by the
+     * current screens (the IME is only opened on an explicit input tap).
      */
     public void hideNavWithKeyboard(final View root, final View nav, final Runnable onImeChange) {
         final boolean[] wasOpen = {false};
@@ -206,8 +285,6 @@ public final class Ui {
             root.getWindowVisibleDisplayFrame(frame);
             int bottom = frame.bottom;
             if (bottom > maxBottom[0]) maxBottom[0] = bottom;
-            // Compare against the largest visible bottom seen: this ignores the
-            // system navigation bar and only reacts to a real IME overlay.
             boolean open = (maxBottom[0] - bottom) > dp(150);
             if (open == wasOpen[0]) return;
             wasOpen[0] = open;
@@ -216,7 +293,8 @@ public final class Ui {
         });
     }
 
-    private View tab(Activity a, String label, int icon, boolean active, Class<?> target) {        LinearLayout col = new LinearLayout(a);
+    private View tab(Activity a, String label, int icon, boolean active, String key) {
+        LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
         col.setPadding(0, dp(2), 0, dp(2));
@@ -233,14 +311,77 @@ public final class Ui {
         t.setPadding(0, dp(2), 0, 0);
         col.addView(t);
 
-        col.setOnClickListener(v -> {
-            if (a.getClass() == target) return;
-            Intent i = new Intent(a, target);
-            i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            if (target == MainActivity.class) i.putExtra("no_auto_github", true);
-            a.startActivity(i);
-        });
+        if (active) {
+            iv.setScaleX(0.78f);
+            iv.setScaleY(0.78f);
+            iv.animate().scaleX(1f).scaleY(1f)
+                    .setDuration(270)
+                    .setInterpolator(new OvershootInterpolator(1.5f))
+                    .start();
+        }
+        pressable(col);
+        col.setOnClickListener(v -> startTab(a, key));
         return col;
+    }
+
+    /* ---------------------------------------------------------------- swipe */
+
+    /**
+     * Activity root that adds horizontal swipe between the four main tabs.
+     * Every event is forwarded to the real children, so scrolling and typing
+     * keep working; horizontal drags that start on a text field are ignored.
+     */
+    public static class SwipeRoot extends LinearLayout {
+        private final GestureDetector detector;
+        private boolean blockSwipe;
+
+        public SwipeRoot(final Activity a, String active) {
+            super(a);
+            setOrientation(VERTICAL);
+            final int index = tabIndex(active);
+            detector = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+                    if (blockSwipe || e1 == null || e2 == null || index < 0) return false;
+                    float dx = e2.getX() - e1.getX();
+                    if (Math.abs(dx) < dp(a, 72)) return false;
+                    if (Math.abs(vx) < Math.abs(vy) * 1.4f) return false;
+                    int next = dx < 0 ? index + 1 : index - 1;
+                    if (next < 0 || next >= TAB_KEYS.length) return true;
+                    startTab(a, TAB_KEYS[next]);
+                    return true;
+                }
+            });
+            detector.setIsLongpressEnabled(false);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                blockSwipe = hitInput(this, ev.getRawX(), ev.getRawY()) != null;
+            }
+            detector.onTouchEvent(ev);
+            return super.dispatchTouchEvent(ev);
+        }
+
+        private static int dp(Context c, int v) {
+            return Math.round(v * c.getResources().getDisplayMetrics().density);
+        }
+
+        /** Finds an EditText/Spinner/horizontal scroller under the finger so swipes there are ignored. */
+        private static View hitInput(View v, float rawX, float rawY) {
+            if (v instanceof EditText || v instanceof Spinner || v instanceof HorizontalScrollView) {
+                Rect r = new Rect();
+                if (v.getGlobalVisibleRect(r) && r.contains((int) rawX, (int) rawY)) return v;
+                return null;
+            }
+            if (!(v instanceof ViewGroup)) return null;
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                View found = hitInput(g.getChildAt(i), rawX, rawY);
+                if (found != null) return found;
+            }
+            return null;
+        }
     }
 }
