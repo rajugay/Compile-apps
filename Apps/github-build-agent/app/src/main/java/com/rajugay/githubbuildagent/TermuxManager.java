@@ -7,7 +7,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.app.PendingIntent;
 import android.os.Build;
-import android.os.Bundle;
 
 import org.json.JSONObject;
 

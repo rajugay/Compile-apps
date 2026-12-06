@@ -17,8 +17,8 @@ say "step 1/3: refreshing Termux package lists"
 (yes | pkg update -y) >>"$LOG" 2>&1
 say "pkg update finished (exit=$?)"
 
-say "step 2/3: installing curl, unzip, tar, ripgrep, coreutils"
-(yes | pkg install -y curl unzip tar ripgrep coreutils procps termux-tools) >>"$LOG" 2>&1
+say "step 2/3: installing curl, unzip, tar, ripgrep, git, coreutils"
+(yes | pkg install -y curl unzip tar ripgrep git coreutils procps termux-tools) >>"$LOG" 2>&1
 rc=$?
 tail -n 25 "$LOG"
 if [ "$rc" -ne 0 ]; then

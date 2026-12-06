@@ -11,7 +11,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,10 +21,6 @@ import android.widget.Spinner;
 import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 /**
  * Setup + control screen for the real Termux runtime.
@@ -52,7 +47,7 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
     private TextView stepPrep, stepInstall, stepVerify;
     private TextView serverStatus;
     private TextView logView;
-    private EditText portField, keyField;
+    private EditText portField, keyField, passField;
     private Spinner providerSpinner;
     private TextView installBtn;
     private TextView startBtn, stopBtn, restartBtn;
@@ -258,6 +253,16 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
         keyField.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
         card.addView(keyField, top());
 
+        passField = new EditText(this);
+        passField.setHint("Server password (optional, Basic auth, encrypted)");
+        passField.setText(Secret.get(this, prefs, "oc_pass"));
+        passField.setTextSize(12);
+        passField.setSingleLine(true);
+        passField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passField.setBackground(ui.inputBg());
+        passField.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        card.addView(passField, top());
+
         card.addView(ui.button("Save server config", false, this::saveConfig), top());
 
         serverStatus = ui.text("", 12, ui.text, true);
@@ -280,6 +285,8 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
         card.addView(explain("Custom OpenCode providers: add them to "
                 + "~/.config/opencode/opencode.json inside Termux. They appear in the AI "
                 + "model list after a refresh. Known providers can also use the API key above."));
+        card.addView(explain("Saved keys and the password apply the next time the server "
+                + "starts; tap RESTART after changing them."));
         return card;
     }
 
@@ -741,6 +748,7 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
         }
         e.apply();
         Secret.put(this, prefs, "oc_key", keyField.getText().toString().trim());
+        Secret.put(this, prefs, "oc_pass", passField.getText().toString().trim());
         toast("Server config saved");
         render();
     }
@@ -806,6 +814,7 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
                 .putBoolean("oc_enabled", true)
                 .apply();
         Secret.put(this, prefs, "oc_key", keyField.getText().toString().trim());
+        Secret.put(this, prefs, "oc_pass", passField.getText().toString().trim());
         return true;
     }
 
