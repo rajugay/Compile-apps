@@ -536,6 +536,13 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
                                     "not responding on 127.0.0.1:" + port)
                             .apply();
                     render();
+                } else if (!"running".equals(prefs.getString("termux_server_state", ""))) {
+                    prefs.edit()
+                            .putString("termux_server_state", "running")
+                            .putString("termux_server_detail",
+                                    "127.0.0.1:" + port + " \u00b7 HTTP " + code)
+                            .apply();
+                    render();
                 }
             });
         }).start();
@@ -662,8 +669,6 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
                 prefs.edit()
                         .putBoolean("termux_install_ok", true)
                         .putBoolean("termux_prep_ok", true)
-                        .putString("termux_server_state",
-                                prefs.getString("termux_server_state", "stopped"))
                         .apply();
                 busy = false;
                 toast("OpenCode runtime ready");
@@ -690,8 +695,9 @@ public class TermuxSetupActivity extends Activity implements TermuxManager.Callb
         } else if (TermuxManager.STOP.equals(r.action)) {
             busy = false;
             prefs.edit()
-                    .putString("termux_server_state", "stopped")
-                    .putString("termux_server_detail", firstLine(r.stdout))
+                    .putString("termux_server_state", r.ok() ? "stopped" : "error")
+                    .putString("termux_server_detail",
+                            firstLine(r.ok() ? r.stdout : r.log()))
                     .putBoolean("oc_enabled", false)
                     .remove("oc_session_id")
                     .apply();

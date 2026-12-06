@@ -39,6 +39,7 @@ public class HomeActivity extends Activity {
     private LinearLayout content;
     private ScrollView scroll;
     private String lastSignature = "";
+    private boolean probingRuntime;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +69,48 @@ public class HomeActivity extends Activity {
             return;
         }
         renderIfChanged();
+        probeRuntime();
+    }
+
+    /**
+     * Home must not claim the managed server is running based on a stored
+     * flag. This is a real loopback health probe; failures are reported.
+     */
+    private void probeRuntime() {
+        if (probingRuntime) return;
+        if (!prefs.getBoolean("oc_termux", false)) return;
+        if (!prefs.getBoolean("termux_ready", false)) return;
+        if (!prefs.getBoolean("oc_enabled", true)) return;
+        if ("starting".equals(prefs.getString("termux_server_state", ""))) return;
+        final String port = prefs.getString("oc_port", "4096");
+        probingRuntime = true;
+        new Thread(() -> {
+            final int code = GitHub.codeBasic("http://127.0.0.1:" + port + "/config",
+                    prefs.getString("oc_user", "opencode"),
+                    Secret.get(this, prefs, "oc_pass"));
+            runOnUiThread(() -> {
+                probingRuntime = false;
+                if (code > 0) {
+                    if (!"running".equals(prefs.getString("termux_server_state", ""))) {
+                        prefs.edit()
+                                .putString("termux_server_state", "running")
+                                .putString("termux_server_detail",
+                                        "127.0.0.1:" + port + " \u00b7 HTTP " + code)
+                                .apply();
+                        lastSignature = "";
+                        renderIfChanged();
+                    }
+                } else if (!"error".equals(prefs.getString("termux_server_state", ""))) {
+                    prefs.edit()
+                            .putString("termux_server_state", "error")
+                            .putString("termux_server_detail",
+                                    "not responding on 127.0.0.1:" + port)
+                            .apply();
+                    lastSignature = "";
+                    renderIfChanged();
+                }
+            });
+        }).start();
     }
 
     private void renderIfChanged() {

@@ -457,7 +457,12 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         }
         termuxBusy = true;
         termuxSentAt = System.currentTimeMillis();
-        prefs.edit().putBoolean("oc_enabled", true).apply();
+        prefs.edit()
+                .putBoolean("oc_enabled", true)
+                .putString("termux_server_state", "starting")
+                .putString("termux_server_detail", (restart ? "restart" : "start")
+                        + " \u00b7 port " + termuxPort())
+                .apply();
         setServerState(ST_CHECKING, (restart ? "Restarting" : "Starting")
                 + " Termux runtime on 127.0.0.1:" + termuxPort() + "…", 0);
         try {
@@ -508,7 +513,12 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         termuxSentAt = System.currentTimeMillis();
         // Persist the user's intent now: if the result arrives while this
         // screen is paused, resume must not auto-restart the server.
-        prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+        prefs.edit()
+                .putBoolean("oc_enabled", false)
+                .remove("oc_session_id")
+                .putString("termux_server_state", "starting")
+                .putString("termux_server_detail", "stopping \u00b7 port " + termuxPort())
+                .apply();
         setServerState(ST_CHECKING, "Stopping the managed Termux process…", 0);
         try {
             TermuxManager.runServerScript(this, TermuxManager.STOP, termuxPort(),
@@ -558,6 +568,11 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         uiHandler.postDelayed(() -> {
             if (termuxBusy && termuxSentAt == sent) {
                 termuxBusy = false;
+                prefs.edit()
+                        .putString("termux_server_state", "error")
+                        .putString("termux_server_detail",
+                                "no result from Termux on port " + termuxPort())
+                        .apply();
                 setServerState(ST_OFFLINE,
                         "No result from Termux. Open Termux once, then tap START again.", 0);
                 renderServer();
@@ -593,14 +608,28 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
         }
         if (TermuxManager.START.equals(r.action) || TermuxManager.RESTART.equals(r.action)) {
             if (r.ok()) {
+                prefs.edit()
+                        .putString("termux_server_state", "running")
+                        .putString("termux_server_detail", firstLine(r.stdout))
+                        .putBoolean("oc_enabled", true)
+                        .apply();
                 if (interactive) toast("OpenCode server started");
                 checkServer(true);
             } else {
+                prefs.edit()
+                        .putString("termux_server_state", "error")
+                        .putString("termux_server_detail", firstLine(r.log()))
+                        .apply();
                 setServerState(ST_OFFLINE, firstLine(r.log()), 0);
                 if (interactive) showTermuxError(r);
             }
         } else if (TermuxManager.STOP.equals(r.action)) {
-            prefs.edit().putBoolean("oc_enabled", false).remove("oc_session_id").apply();
+            prefs.edit()
+                    .putBoolean("oc_enabled", false)
+                    .remove("oc_session_id")
+                    .putString("termux_server_state", r.ok() ? "stopped" : "error")
+                    .putString("termux_server_detail", firstLine(r.ok() ? r.stdout : r.log()))
+                    .apply();
             setServerState(r.ok() ? ST_STOPPED : ST_OFFLINE, firstLine(r.log()), 0);
             if (interactive) {
                 toast(r.ok() ? "OpenCode server stopped"
@@ -1155,18 +1184,42 @@ public class ChatActivity extends Activity implements TermuxManager.Callback {
     private void send() {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
-        boolean hasKey = !token.isEmpty() || !apiKey().isEmpty();
-        if (!text.startsWith("/") && !hasKey && !ocActive()) {
-            toast("Add a GitHub token, an API key, or an OpenCode server in ⚙");
-            return;
-        }
-        input.setText("");
 
         if (text.startsWith("/")) {
+            input.setText("");
             addBubble("You", text, true, true);
             handleCommand(text);
             return;
         }
+
+        // Termux mode must be connected before a message is consumed, so a
+        // failed send never leaves a user bubble without a reply.
+        if (termuxMode()) {
+            if (!prefs.getBoolean("termux_ready", false)) {
+                toast("Finish the Termux runtime setup first");
+                openRuntimeSetup();
+                return;
+            }
+            if (serverState != ST_ONLINE) {
+                if (serverState == ST_CHECKING) {
+                    toast("Still connecting to the Termux runtime\u2026");
+                } else if (serverState == ST_UNCONFIGURED) {
+                    toast("Checking the Termux runtime\u2026");
+                    checkServer(true);
+                } else {
+                    toast("Starting the Termux runtime; try sending again in a moment");
+                    startTermuxServer(false);
+                }
+                return;
+            }
+        }
+
+        boolean hasKey = !token.isEmpty() || !apiKey().isEmpty();
+        if (!hasKey && !ocActive()) {
+            toast("Add a GitHub token, an API key, or an OpenCode server in ⚙");
+            return;
+        }
+        input.setText("");
 
         lastUserText = text;
         addBubble("You", text, true, true);
