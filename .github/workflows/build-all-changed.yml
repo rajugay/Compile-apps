@@ -179,6 +179,18 @@ jobs:
             echo "Running $PROJECT_PATH/ci-prepare.sh"
             bash "$GITHUB_WORKSPACE/$PROJECT_PATH/ci-prepare.sh"
           fi
+          # ZIP imports often keep wrapper properties but lose gradlew.
+          if [ ! -f "./gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+            DIST_URL=$(grep -E '^distributionUrl=' gradle/wrapper/gradle-wrapper.properties | cut -d= -f2- | sed 's/\\//g')
+            if [ -n "$DIST_URL" ]; then
+              echo "gradlew missing; bootstrapping from $DIST_URL"
+              curl -fsSL -o "$RUNNER_TEMP/gradle-dist.zip" "$DIST_URL"
+              unzip -q "$RUNNER_TEMP/gradle-dist.zip" -d "$RUNNER_TEMP/gradle-dist"
+              GRADLE_BIN=$(find "$RUNNER_TEMP/gradle-dist" -maxdepth 3 -type f -name gradle | head -1)
+              chmod +x "$GRADLE_BIN"
+              "$GRADLE_BIN" wrapper --gradle-distribution-url "$DIST_URL" || "$GRADLE_BIN" wrapper
+            fi
+          fi
           chmod +x ./gradlew || true
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           {

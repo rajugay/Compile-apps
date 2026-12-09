@@ -278,6 +278,21 @@ jobs:
             (cd .. && npx cordova prepare android) || echo "cordova prepare skipped/failed (continuing to Gradle build)"
           fi
 
+          # ZIP imports often keep gradle/wrapper/gradle-wrapper.properties but
+          # lose the gradlew script/jar. Bootstrap the wrapper from the pinned
+          # distribution instead of failing the build.
+          if [ ! -f "./gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+            DIST_URL=$(grep -E '^distributionUrl=' gradle/wrapper/gradle-wrapper.properties | cut -d= -f2- | sed 's/\\//g')
+            if [ -n "$DIST_URL" ]; then
+              echo "gradlew missing; bootstrapping from $DIST_URL"
+              curl -fsSL -o "$RUNNER_TEMP/gradle-dist.zip" "$DIST_URL"
+              unzip -q "$RUNNER_TEMP/gradle-dist.zip" -d "$RUNNER_TEMP/gradle-dist"
+              GRADLE_BIN=$(find "$RUNNER_TEMP/gradle-dist" -maxdepth 3 -type f -name gradle | head -1)
+              chmod +x "$GRADLE_BIN"
+              "$GRADLE_BIN" wrapper --gradle-distribution-url "$DIST_URL" || "$GRADLE_BIN" wrapper
+              chmod +x ./gradlew 2>/dev/null || true
+            fi
+          fi
           if [ ! -f "./gradlew" ]; then
             echo "ERROR: gradlew not found in $ANDROID_ROOT" >&2
             echo "This project needs a Gradle wrapper. Add one or build locally." >&2
