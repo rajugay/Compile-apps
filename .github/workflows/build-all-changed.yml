@@ -155,6 +155,22 @@ jobs:
           distribution: temurin
           java-version: ${{ steps.env.outputs.JAVA_BUILD }}
 
+      - name: Prebuild native project (Expo / React Native without android/)
+        if: steps.detect.outputs.type == 'react-native' && steps.detect.outputs.android_root == ''
+        shell: bash
+        working-directory: ${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          if [ -d android ]; then
+            echo "android/ already present"
+          elif grep -q '"expo"' package.json 2>/dev/null; then
+            echo "Expo project without android/ -> generating it with expo prebuild"
+            npx expo prebuild --platform android --no-install
+          else
+            echo "ERROR: React Native project has no android/ folder and is not Expo." >&2
+            exit 1
+          fi
+
       - name: Build debug APK
         shell: bash
         env:
@@ -171,6 +187,10 @@ jobs:
             flutter pub get
             flutter build apk --debug
             exit 0
+          fi
+          if [ -z "$ANDROID_ROOT" ] && [ -d "$PROJECT_PATH/android" ]; then
+            ANDROID_ROOT="$PROJECT_PATH/android"
+            echo "Using generated Android root: $ANDROID_ROOT"
           fi
           cd "$ANDROID_ROOT"
           # Projects that bundle native runtimes fetch them at build time
