@@ -205,6 +205,10 @@ if agp > (0,0,0) and agp < (4,2,0):
     java='8'
 if agp >= (8,0,0):
     java='17'
+# React Native / Expo / Capacitor / Cordova always need JDK 17+ (AGP 8+),
+# even when android/ is generated later (Expo prebuild) and no AGP is found yet.
+if info['type'] in ('react-native','capacitor','cordova') and java == '8':
+    java = '17'
 info['java_required']=java
 
 # build command hint
