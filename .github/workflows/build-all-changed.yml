@@ -115,6 +115,19 @@ jobs:
           cat "$RUNNER_TEMP/env.txt"
           cat "$RUNNER_TEMP/env.txt" >> "$GITHUB_OUTPUT"
 
+      - name: Free disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk before cleanup:"; df -h / | tail -1
+          # GitHub ubuntu runners ship only ~14 GB free; large RN/Gradle
+          # builds fill it ("No space left on device", runner dies mid-build).
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /usr/local/share/powershell /usr/share/swift /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /opt/hostedtoolcache/CodeQL /home/linuxbrew 2>/dev/null || true
+          sudo docker image prune -af 2>/dev/null || docker image prune -af 2>/dev/null || true
+          rm -rf "$HOME/.cache" 2>/dev/null || true
+          sudo apt-get clean 2>/dev/null || true
+          echo "Disk after cleanup:"; df -h / | tail -1
+
       - name: Set up JDK 17 (SDK tools)
         uses: actions/setup-java@v4
         with:
