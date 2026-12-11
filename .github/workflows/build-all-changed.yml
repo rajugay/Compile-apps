@@ -245,6 +245,7 @@ jobs:
           OUT="$RUNNER_TEMP/apk-out"
           mkdir -p "$OUT"
           ROOT="${{ steps.detect.outputs.android_root }}"
+          if [ -z "$ROOT" ] && [ -d "${{ matrix.project }}/android" ]; then ROOT="${{ matrix.project }}/android"; fi
           if [ "${{ steps.detect.outputs.type }}" = "flutter" ]; then ROOT="${{ matrix.project }}/build"; fi
           mapfile -t apks < <(find "$ROOT" -type f -name "*.apk" | grep -i "/debug/" | sort || true)
           [ ${#apks[@]} -eq 0 ] && mapfile -t apks < <(find "$ROOT" -type f -name "*.apk" | sort || true)

@@ -361,6 +361,14 @@ jobs:
           MODULE="${{ inputs.module }}"
           if [ -z "$MODULE" ]; then MODULE="${{ steps.detect.outputs.module }}"; fi
           if [ -z "$MODULE" ]; then MODULE="app"; fi
+          # Expo prebuild generates android/ AFTER detect ran, so the detect
+          # output is empty here; fall back to the generated folder.
+          if [ -z "$ANDROID_ROOT" ] && [ -d "$PROJECT_PATH/android" ]; then
+            ANDROID_ROOT="$PROJECT_PATH/android"
+          fi
+          if [ -n "${{ steps.build.outputs.apk_dir }}" ]; then
+            ANDROID_ROOT="${{ steps.build.outputs.apk_dir }}"
+          fi
 
           OUT_DIR="$RUNNER_TEMP/apk-out"
           mkdir -p "$OUT_DIR"
