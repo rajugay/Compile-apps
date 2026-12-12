@@ -224,6 +224,9 @@ jobs:
               "$GRADLE_BIN" wrapper --gradle-distribution-url "$DIST_URL" || "$GRADLE_BIN" wrapper
             fi
           fi
+          if [ -f "$GITHUB_WORKSPACE/Shared/scripts/auto_fix.py" ]; then
+            python3 "$GITHUB_WORKSPACE/Shared/scripts/auto_fix.py" static "$ANDROID_ROOT" || true
+          fi
           chmod +x ./gradlew || true
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           {
@@ -235,7 +238,25 @@ jobs:
             echo "jcenter() found -> injecting repository mirrors (jcenter is dead)"
             GRADLE_EXTRA=(--init-script "$GITHUB_WORKSPACE/Shared/scripts/ci-init.gradle")
           fi
-          ./gradlew ":${MODULE}:assembleDebug" "${GRADLE_EXTRA[@]}" --stacktrace
+          TASK=":${MODULE}:assembleDebug"
+          attempt=1
+          while true; do
+            LOGF="$RUNNER_TEMP/gradle-attempt-$attempt.log"
+            set +e
+            ./gradlew "$TASK" "${GRADLE_EXTRA[@]}" --stacktrace > "$LOGF" 2>&1
+            rc=$?
+            set -e
+            cat "$LOGF"
+            if [ $rc -eq 0 ]; then break; fi
+            if [ $attempt -ge 3 ]; then echo "BUILD FAILED after $attempt attempts"; exit $rc; fi
+            if [ -f "$GITHUB_WORKSPACE/Shared/scripts/auto_fix.py" ] && python3 "$GITHUB_WORKSPACE/Shared/scripts/auto_fix.py" parse-log "$LOGF" "$ANDROID_ROOT"; then
+              echo "Universal auto-fix applied - retrying build (attempt $((attempt+1)))"
+              attempt=$((attempt+1))
+              continue
+            fi
+            echo "No universal auto-fix matched this failure; stopping."
+            exit $rc
+          done
 
       - name: Collect APKs
         id: collect

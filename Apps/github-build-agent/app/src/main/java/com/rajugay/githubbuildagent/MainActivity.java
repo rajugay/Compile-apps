@@ -517,6 +517,7 @@ public class MainActivity extends Activity {
                 {"Shared/scripts/detect_android_project.sh", "Sync detection script"},
                 {"Shared/scripts/resolve_android_env.sh", "Sync environment resolver"},
                 {"Shared/scripts/ci-init.gradle", "Sync repository mirrors"},
+                {"Shared/scripts/auto_fix.py", "Sync universal auto-fix script"},
                 {".github/workflows/build-project.yml", "Sync manual build workflow"},
                 {".github/workflows/import-incoming-zip.yml", "Sync ZIP import workflow"},
         };
