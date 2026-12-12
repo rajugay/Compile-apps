@@ -100,6 +100,20 @@ TYPO_FIXES = {
     "lastIndexOfFirst": "indexOfLast",
 }
 
+# Extension properties/functions that live in kotlinx.serialization.json;
+# generated code often uses them without the import.
+EXTENSION_IMPORTS = {
+    "jsonObject": "kotlinx.serialization.json.jsonObject",
+    "jsonArray": "kotlinx.serialization.json.jsonArray",
+    "jsonPrimitive": "kotlinx.serialization.json.jsonPrimitive",
+    "intOrNull": "kotlinx.serialization.json.intOrNull",
+    "longOrNull": "kotlinx.serialization.json.longOrNull",
+    "doubleOrNull": "kotlinx.serialization.json.doubleOrNull",
+    "floatOrNull": "kotlinx.serialization.json.floatOrNull",
+    "booleanOrNull": "kotlinx.serialization.json.booleanOrNull",
+    "contentOrNull": "kotlinx.serialization.json.contentOrNull",
+}
+
 SKIP_DIRS = {"build", ".git", "node_modules", ".gradle"}
 
 
@@ -230,6 +244,7 @@ def fix_unresolved(root, log_text):
         if not os.path.exists(filepath):
             continue
         text = read(filepath)
+        file_pkg_m = re.search(r"(?m)^package\s+([\w.]+)", text)
         # Known typo first.
         if name in TYPO_FIXES:
             new = text.replace(name, TYPO_FIXES[name])
@@ -239,9 +254,20 @@ def fix_unresolved(root, log_text):
                 print(f"auto-fix: typo {name} -> {TYPO_FIXES[name]} in {os.path.basename(filepath)}")
                 continue
         pkg = find_declaration(root, name, filepath)
+        if not pkg and name in EXTENSION_IMPORTS:
+            imp = f"import {EXTENSION_IMPORTS[name]}"
+            if imp not in text:
+                if file_pkg_m:
+                    idx = file_pkg_m.end()
+                    text = text[:idx] + "\n\n" + imp + text[idx:]
+                else:
+                    text = imp + "\n\n" + text
+                write(filepath, text)
+                changed += 1
+                print(f"auto-fix: added extension import '{imp}' to {os.path.basename(filepath)}")
+            continue
         if not pkg:
             continue
-        file_pkg_m = re.search(r"(?m)^package\s+([\w.]+)", text)
         file_pkg = file_pkg_m.group(1) if file_pkg_m else ""
         if pkg == file_pkg:
             continue
@@ -257,6 +283,24 @@ def fix_unresolved(root, log_text):
         write(filepath, text)
         changed += 1
         print(f"auto-fix: added '{imp}' to {os.path.basename(filepath)}")
+    return changed
+
+
+def fix_property_invocation(root, log_text):
+    """'Function invocation \'isCanceled()\' expected' -> call it as a function."""
+    changed = 0
+    seen = set()
+    for m in re.finditer(r"e:\s+file://(/\S+?\.kt):\d+:\d+\s+Function invocation '(\w+)\(\)' expected", log_text):
+        filepath, name = m.group(1), m.group(2)
+        if (filepath, name) in seen or not os.path.exists(filepath):
+            continue
+        seen.add((filepath, name))
+        text = read(filepath)
+        new = re.sub(r"\." + re.escape(name) + r"(?!\s*\()", "." + name + "()", text)
+        if new != text:
+            write(filepath, new)
+            changed += 1
+            print(f"auto-fix: {name} property -> {name}() call in {os.path.basename(filepath)}")
     return changed
 
 
@@ -286,6 +330,9 @@ def do_parse_log(log_path, root):
 
     # 2) Kotlin unresolved references (missing imports / typos).
     applied += fix_unresolved(root, log_text)
+
+    # 3) Property accessed where a function call is required (OkHttp 5 etc.).
+    applied += fix_property_invocation(root, log_text)
 
     print(f"auto-fix parse-log: {applied} fix(es) applied")
     return 0 if applied > 0 else 1
